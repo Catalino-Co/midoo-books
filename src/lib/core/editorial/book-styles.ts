@@ -12,6 +12,7 @@ export const BOOK_STYLE_ROLE_VALUES = [
   'HEADING_4',
   'PARAGRAPH',
   'LIST',
+  'CODE',
   'QUOTE',
   'CENTERED_PHRASE',
   'TOC_ENTRY',
@@ -109,6 +110,13 @@ export const BOOK_STYLE_ROLE_CATALOG: BookStyleRoleMeta[] = [
     description: 'Elementos de listas con viñetas, numeradas o de casillas. El margen superior e inferior es el de la lista entera.',
     sampleText: '• Mide antes de optimizar.',
     blockTypeHint: 'Lista',
+  },
+  {
+    role: 'CODE',
+    label: 'Código',
+    description: 'Bloques de código y salidas. Tamaño máximo: en formatos estrechos baja para que quepan las columnas elegidas en Maqueta → Código. El color y el fondo los da el tema de código.',
+    sampleText: 'SELECT orden_id FROM textil.ordenes;',
+    blockTypeHint: 'Código',
   },
   {
     role: 'QUOTE',
@@ -316,6 +324,19 @@ export function buildDefaultBookStyles(
       color: null,
       maxWidth: null,
     },
+    CODE: {
+      fontSize: Math.round(bodySize * 0.78 * 10) / 10,
+      lineHeight: 1.42,
+      textAlign: 'left',
+      fontWeight: 400,
+      fontFamily: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      letterSpacing: 0,
+      textTransform: 'none',
+      marginTop: Math.max(4, paragraphSpacing),
+      marginBottom: Math.max(6, paragraphSpacing + 2),
+      color: null,
+      maxWidth: null,
+    },
     QUOTE: {
       fontSize: Math.round(bodySize * 1.05 * 10) / 10,
       lineHeight: Math.min(2.2, bodyLineHeight + 0.03),
@@ -510,6 +531,7 @@ export function resolveBookStyleRoleForBlock(
     case 'HEADING_4': return 'HEADING_4';
     case 'PARAGRAPH': return 'PARAGRAPH';
     case 'LIST': return 'LIST';
+    case 'CODE': return 'CODE';
     case 'QUOTE': return 'QUOTE';
     case 'CENTERED_PHRASE': return 'CENTERED_PHRASE';
     case 'BADGE': return 'BADGE';
@@ -599,7 +621,8 @@ export function buildBookStyleCss(
     `letter-spacing:${style.letterSpacing}em`,
     `text-transform:${style.textTransform ?? 'none'}`,
   ];
-  if (style.fontFamily) parts.push(`font-family:${style.fontFamily}`);
+  // Comillas simples: este CSS también va dentro de style="…" en HTML generado a mano.
+  if (style.fontFamily) parts.push(`font-family:${style.fontFamily.replace(/"/g, "'")}`);
   if (options.includeMargins !== false) {
     parts.push(`margin-top:${style.marginTop}pt`);
     parts.push(`margin-bottom:${style.marginBottom}pt`);

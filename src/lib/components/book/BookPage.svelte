@@ -61,6 +61,8 @@
   import { renderInlineHtml } from '$lib/core/editorial/inline-markdown';
   import { parseListMarkdown } from '$lib/core/editorial/list-model';
   import { listHtml } from '$lib/core/editorial/list-html';
+  import { parseCodeConfig, parseCodeContent } from '$lib/core/editorial/code-content';
+  import { codeBlockHtml, codeLinesHtml } from '$lib/core/editorial/code-html';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -128,6 +130,30 @@
     return textBlockCss(pl.block.blockType, style, {
       continuedFromPreviousPage: pl.debugMeta?.continuedFromPreviousPage ?? false,
       continuesOnNextPage:       pl.debugMeta?.continuesOnNextPage ?? false,
+    });
+  }
+
+  let codeConfig = $derived(parseCodeConfig(settings.codeConfigJson));
+
+  /** Bloque Código (o el trozo [start, end) que cae en esta página). */
+  function codeHtml(pl: PlacedBlock): string {
+    if (!pl.block) return '';
+    const style = resolveEffectiveBookStyleForBlock(
+      settings,
+      page.primarySectionType ? { sectionType: page.primarySectionType } : null,
+      pl.block,
+    ) ?? bookStyles.CODE;
+    const content = parseCodeContent(pl.block.contentJson);
+    const lines = codeLinesHtml(pl.block.contentText, content, codeConfig);
+    const range = pl.codeRange ?? { start: 0, end: lines.length };
+    return codeBlockHtml(lines, {
+      variant: content.variant,
+      config: codeConfig,
+      style,
+      fontPt: pl.codeFontPt ?? style.fontSize,
+      start: range.start,
+      end: range.end,
+      total: lines.length,
     });
   }
 
@@ -467,6 +493,10 @@
 
         {:else if pl.block && isCompositeBlockType(pl.block.blockType)}
           <div class="bp-block">{@html compositeHtml(pl)}</div>
+
+        {:else if pl.block?.blockType === 'CODE'}
+          <!-- Mismo HTML que mide el motor (code-html.ts); puede ser un trozo del bloque. -->
+          <div class="bp-block">{@html codeHtml(pl)}</div>
 
         {:else if pl.block?.blockType === 'LIST'}
           {@const items = parseListMarkdown(pl.block.contentText)}

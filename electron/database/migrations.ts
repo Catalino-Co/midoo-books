@@ -25,6 +25,7 @@
  *   v13 — layout_settings.hyphenate (guionización)
  *   v14 — layout_settings.page_background_json (fondo de página)
  *   v15 — limpieza de filas huérfanas; desde aquí PRAGMA foreign_keys = ON
+ *   v16 — layout_settings.code_config_json (bloques de código: tema, acento, columnas)
  *
  * Cada migración se ejecuta en su propia transacción: si falla, la BD queda como
  * estaba (y connection.ts guarda una copia antes de migrar). Las migraciones se
@@ -849,6 +850,17 @@ const migrations: Migration[] = [
         `[DB] v15: huérfanos eliminados — secciones ${before.sections}, bloques ${blocks}, `
         + `maquetas ${before.layouts}, assets ${before.assets}.`,
       );
+    },
+  },
+
+  // ── v16: configuración de los bloques de código del libro ─────────────────────
+  {
+    version: 16,
+    name: 'layout_code_config',
+    up: (db) => {
+      db.run(`ALTER TABLE layout_settings ADD COLUMN code_config_json TEXT`);
+      db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('schemaVersion', '16')`);
+      console.log('[DB] v16: layout_settings — code_config_json.');
     },
   },
 

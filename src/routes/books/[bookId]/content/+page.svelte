@@ -10,6 +10,8 @@
    */
 
   import { listEnter, listIndent, listRemoveCurrentLine } from '$lib/core/editorial/list-model';
+  import { CODE_VARIANTS, codeVariantLabel, parseCodeContent, serializeCodeContent, type CodeVariant } from '$lib/core/editorial/code-content';
+  import { CODE_LANGUAGE_OPTIONS } from '$lib/core/editorial/code-html';
   import { onMount }   from 'svelte';
   import { page }      from '$app/stores';
   import { goto }      from '$app/navigation';
@@ -280,6 +282,7 @@
       case 'HEADING_4':       return 'H4';
       case 'PARAGRAPH':       return '¶';
       case 'LIST':            return '☰';
+      case 'CODE':            return '</>';
       case 'QUOTE':           return '"';
       case 'CENTERED_PHRASE': return '⊙';
       case 'SEPARATOR':       return '—';
@@ -312,6 +315,7 @@
       case 'HEADING_3': return 'Encabezado';
       case 'HEADING_4': return 'Epígrafe o etiqueta';
       case 'QUOTE':     return 'Cita o texto destacado…';
+      case 'CODE':      return 'SELECT … (Enter = nueva línea · Ctrl/⌘+Enter = párrafo debajo)';
       case 'LIST':      return '- Primer elemento   (1. numerada · - [ ] casilla · 2 espacios = subnivel)';
       case 'CENTERED_PHRASE': return 'Frase centrada, dedicatoria…';
       case 'BADGE':     return 'Día {n}';
@@ -354,6 +358,37 @@
 
   async function handleWriteKeydown(e: KeyboardEvent, blockId: string, blockIndex: number) {
     const el = e.target as HTMLTextAreaElement;
+
+    // Código: Enter = nueva línea con la misma sangría; Tab / Mayús+Tab = 4 espacios;
+    // Ctrl/⌘+Enter = párrafo nuevo debajo (comportamiento normal de Enter).
+    const currentBlock = blocks.find(b => b.id === blockId);
+    if (currentBlock?.blockType === 'CODE') {
+      const setValue = (value: string, caret: number) => {
+        el.value = value;
+        el.selectionStart = el.selectionEnd = caret;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      const pos = el.selectionStart;
+      const lineStart = el.value.lastIndexOf('\n', pos - 1) + 1;
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        const indent = el.value.slice(lineStart, pos).match(/^[ \t]*/)![0];
+        setValue(`${el.value.slice(0, pos)}\n${indent}${el.value.slice(el.selectionEnd)}`, pos + 1 + indent.length);
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          const lead = el.value.slice(lineStart, lineStart + 4).match(/^ {1,4}/)?.[0] ?? '';
+          if (lead) setValue(el.value.slice(0, lineStart) + el.value.slice(lineStart + lead.length), Math.max(lineStart, pos - lead.length));
+        } else {
+          setValue(`${el.value.slice(0, pos)}    ${el.value.slice(el.selectionEnd)}`, pos + 4);
+        }
+        return;
+      }
+      // Retroceso al inicio: no se fusiona el código con el bloque anterior.
+      if (e.key === 'Backspace' && el.selectionStart === 0 && el.selectionEnd === 0 && el.value !== '') return;
+    }
 
     // Lista: Enter continúa la marca, Tab / Mayús+Tab cambian de nivel y Enter en un
     // elemento vacío sale de la lista (crea un párrafo debajo).
@@ -494,6 +529,7 @@
   const WRITE_QUICK_TYPES: { type: BlockType; label: string; hint: string }[] = [
     { type: 'PARAGRAPH',       label: '¶',   hint: 'Párrafo' },
     { type: 'LIST',            label: '☰',   hint: 'Lista' },
+    { type: 'CODE',            label: '</>', hint: 'Código' },
     { type: 'HEADING_1',       label: 'H1',  hint: 'Título principal' },
     { type: 'HEADING_2',       label: 'H2',  hint: 'Subtítulo' },
     { type: 'HEADING_3',       label: 'H3',  hint: 'Subtítulo 3' },
@@ -508,6 +544,17 @@
 
   /** ID del bloque cuyo gutter picker está abierto */
   let gutterPickerBlockId = $state<string | null>(null);
+
+  /** Lenguaje y tipo (código, sintaxis, error, salida) de un bloque Código. */
+  async function setCodeMeta(blockId: string, meta: { language: string; variant: CodeVariant }) {
+    const json = serializeCodeContent(meta);
+    try {
+      await updateBlock(blockId, { contentJson: json });
+      blocks = blocks.map(b => b.id === blockId ? { ...b, contentJson: json } : b);
+    } catch (err) {
+      globalError = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   async function changeWriteBlockType(blockId: string, newType: BlockType) {
     gutterPickerBlockId = null;
@@ -545,6 +592,7 @@
   const SLASH_INSERT_TYPES: BlockType[] = [
     'PARAGRAPH',
     'LIST',
+    'CODE',
     'HEADING_1',
     'HEADING_2',
     'QUOTE',
@@ -559,6 +607,7 @@
 
   const SLASH_ALIASES: Partial<Record<BlockType, string[]>> = {
     PARAGRAPH:       ['p', 'parrafo', 'paragraph', 'texto'],
+    CODE:            ['codigo', 'código', 'code', 'sql', 'pre', 'salida', 'terminal'],
     LIST:            ['lista', 'list', 'vinetas', 'viñetas', 'numerada', 'checklist', 'casillas', 'ul', 'ol'],
     HEADING_1:       ['h1', 'titulo', 'title'],
     HEADING_2:       ['h2', 'subtitulo', 'subtitle'],
@@ -682,6 +731,8 @@
   let insp_bBadgeFill      = $state(DEFAULT_BADGE_CONTENT.fill);
   let insp_bBadgeStroke    = $state(DEFAULT_BADGE_CONTENT.stroke);
   let insp_bVerseRef       = $state('');
+  let insp_bCodeLanguage   = $state('');
+  let insp_bCodeVariant    = $state<CodeVariant>('code');
   let insp_bVerseFrame     = $state<VerseFrame>('ornament');
   let insp_bAnchorBottom   = $state(false);
 
@@ -1009,6 +1060,9 @@
     const verse = parseVerseContent(block.blockType === 'VERSE' ? block.contentJson : null);
     insp_bVerseRef    = verse.reference;
     insp_bVerseFrame  = verse.frame;
+    const codeContent = parseCodeContent(block.blockType === 'CODE' ? block.contentJson : null);
+    insp_bCodeLanguage = codeContent.language;
+    insp_bCodeVariant  = codeContent.variant;
     insp_bAnchorBottom = parseBlockAnchor(block.metadataJson) === 'bottom';
     if (block.blockType === 'CHAPTER_OPENING') {
       const co = parseChapterOpeningContent(block.contentJson);
@@ -1168,10 +1222,12 @@
         contentJsonPayload = serializeBadgeContent({ shape: insp_bBadgeShape, fill: insp_bBadgeFill, stroke: insp_bBadgeStroke });
       } else if (insp_bType === 'VERSE') {
         contentJsonPayload = serializeVerseContent({ reference: insp_bVerseRef, frame: insp_bVerseFrame });
+      } else if (insp_bType === 'CODE') {
+        contentJsonPayload = serializeCodeContent({ language: insp_bCodeLanguage, variant: insp_bCodeVariant });
       } else if (
         // El bloque cambió desde un tipo con content_json estructurado a uno sin él
         // (aquí insp_bType ya no es ninguno de esos tipos): limpiar el JSON.
-        prev && (['IMAGE', 'CHAPTER_OPENING', 'TITLE_PAGE', 'SEPARATOR', 'BADGE', 'VERSE'] as string[]).includes(prev.blockType)
+        prev && (['IMAGE', 'CHAPTER_OPENING', 'TITLE_PAGE', 'SEPARATOR', 'BADGE', 'VERSE', 'CODE'] as string[]).includes(prev.blockType)
       ) {
         contentJsonPayload = null;
       }
@@ -2271,7 +2327,7 @@
                       class="write-textarea"
                       style={getWriteBlockCss(block)}
                       rows={1}
-                      spellcheck="true"
+                      spellcheck={block.blockType !== 'CODE'}
                       placeholder={writeBlockPlaceholder(block.blockType, i)}
                       use:autoResizeAction={block.contentText}
                       onkeydown={(e) => handleWriteKeydown(e, block.id, i)}
@@ -2279,6 +2335,26 @@
                       onblur={() => flushWriteBlockSave(block.id)}
                       onfocus={() => { selectedBlockId = block.id; showWriteInspector = false; }}
                     >{block.contentText}</textarea>
+                    {#if block.blockType === 'CODE'}
+                      {@const cc = parseCodeContent(block.contentJson)}
+                      <div class="write-code-meta">
+                        <select class="write-code-meta__sel" aria-label="Lenguaje" value={cc.language}
+                          onchange={(e) => setCodeMeta(block.id, { ...cc, language: (e.currentTarget as HTMLSelectElement).value })}>
+                          {#each CODE_LANGUAGE_OPTIONS as [val, label]}
+                            <option value={val}>{label}</option>
+                          {/each}
+                          {#if cc.language && !CODE_LANGUAGE_OPTIONS.some(([v]) => v === cc.language)}
+                            <option value={cc.language}>{cc.language}</option>
+                          {/if}
+                        </select>
+                        <select class="write-code-meta__sel" aria-label="Tipo de bloque de código" value={cc.variant}
+                          onchange={(e) => setCodeMeta(block.id, { ...cc, variant: (e.currentTarget as HTMLSelectElement).value as CodeVariant })}>
+                          {#each CODE_VARIANTS as v}
+                            <option value={v}>{codeVariantLabel(v)}</option>
+                          {/each}
+                        </select>
+                      </div>
+                    {/if}
                     {#if block.blockType === 'VERSE'}
                       {@const vref = parseVerseContent(block.contentJson).reference.trim()}
                       <button type="button" class="write-verse-ref" title="Editar referencia y filetes"
@@ -3196,6 +3272,31 @@
               </div>
             {/if}
             <span class="insp-hint">Escribe <code>{'{n}'}</code> en el texto para numerar solas las etiquetas del libro: «Día {'{n}'}» → Día 1, Día 2, Día 3…</span>
+          {/if}
+
+          {#if insp_bType === 'CODE'}
+            <div class="insp-field">
+              <label class="insp-label" for="ib-code-lang">Lenguaje</label>
+              <select id="ib-code-lang" class="insp-select" bind:value={insp_bCodeLanguage}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                {#each CODE_LANGUAGE_OPTIONS as [val, label]}
+                  <option value={val}>{label}</option>
+                {/each}
+                {#if insp_bCodeLanguage && !CODE_LANGUAGE_OPTIONS.some(([v]) => v === insp_bCodeLanguage)}
+                  <option value={insp_bCodeLanguage}>{insp_bCodeLanguage}</option>
+                {/if}
+              </select>
+            </div>
+            <div class="insp-field">
+              <label class="insp-label" for="ib-code-variant">Tipo</label>
+              <select id="ib-code-variant" class="insp-select" bind:value={insp_bCodeVariant}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                {#each CODE_VARIANTS as v}
+                  <option value={v}>{codeVariantLabel(v)}</option>
+                {/each}
+              </select>
+              <span class="insp-hint">«Salida» va en fondo claro y sin colores. El tema, el acento y el tamaño se eligen en Maqueta → Código.</span>
+            </div>
           {/if}
 
           {#if insp_bType === 'VERSE'}
@@ -6218,4 +6319,9 @@
   .write-verse-ref { display: block; flex: 0 0 auto; width: 100%; text-align: center; margin: 2px auto 0; padding: 2px 8px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 600; opacity: 0.75; cursor: pointer; border-radius: 4px; }
   .write-verse-ref:hover { opacity: 1; background: rgba(127,127,127,0.12); }
   .write-verse-ref--badge { font-weight: 400; font-size: 11px; opacity: 0.55; }
+  .write-code-meta { display: flex; gap: 6px; margin: 2px 0 6px; }
+  .write-code-meta__sel {
+    font: inherit; font-size: 11px; padding: 2px 6px; border-radius: 5px;
+    border: 1px solid rgba(0, 0, 0, 0.12); background: rgba(0, 0, 0, 0.03); color: #4a5561;
+  }
 </style>

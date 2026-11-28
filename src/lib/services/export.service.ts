@@ -27,6 +27,8 @@ import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/s
 import { applyBadgeNumbering, parseVerseContent } from '$lib/core/editorial/composite-blocks';
 import { parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inline-markdown';
 import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
+import { parseCodeConfig, parseCodeContent, type CodeConfig } from '$lib/core/editorial/code-content';
+import { codeLinesHtml } from '$lib/core/editorial/code-html';
 
 // ─── Tipo agregado ────────────────────────────────────────────────────────────
 
@@ -148,6 +150,7 @@ function blocksToXhtml(
   sectionIndex: number,
   /** assetId → filename (e.g. "abc123.jpg") usado en ../images/ */
   assetFilenames: Map<string, string>,
+  codeConfig: CodeConfig,
 ): string {
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -170,6 +173,15 @@ function blocksToXhtml(
       case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
       case 'PARAGRAPH': lines.push(`  <p>${rich}</p>`); break;
       case 'LIST': lines.push(`  ${listToNestedHtml(parseListMarkdown(b.contentText ?? ''), inlineXhtml)}`); break;
+      case 'CODE': {
+        // Mismo resaltado que el PDF (colores en línea); la caja la da main.css.
+        const c = parseCodeContent(b.contentJson);
+        const theme = c.variant === 'output' ? 'output' : codeConfig.theme;
+        const code = codeLinesHtml(b.contentText ?? '', c, codeConfig).join('\n');
+        const lang = c.language ? ` class="language-${xmlEsc(c.language)}"` : '';
+        lines.push(`  <pre class="code code-${theme} code-${c.variant}"><code${lang}>${code}</code></pre>`);
+        break;
+      }
       case 'CENTERED_PHRASE': lines.push(`  <p class="centered">${rich}</p>`); break;
       case 'SEPARATOR': {
         const orn = parseSeparatorContent(b.contentJson).ornament;
@@ -282,6 +294,8 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
   }));
 
   const roleStyles = resolveBookStyles(data.layout);
+  const codeConfig = parseCodeConfig(data.layout.codeConfigJson);
+  const codeFont = roleStyles.CODE.fontFamily || "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
   const familyRule = (selector: string, family: string | null) =>
     family ? `${selector} { font-family: ${family}; }` : '';
 
@@ -312,7 +326,14 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     '.page-break { page-break-after: always; height: 0; margin: 0; padding: 0; }',
     'hr { border: none; border-top: 1px solid currentColor; opacity: 0.4; margin: 1em 0; }',
     'img { max-width: 100%; }',
-    "code { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 0.88em; }",
+    `code { font-family: ${codeFont}; font-size: 0.88em; }`,
+    `pre.code { font-family: ${codeFont}; font-size: 0.78em; line-height: 1.42; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.6em 0 0.9em; padding: 0.7em 0.8em; border-radius: 3px; }`,
+    'pre.code code { font-size: 1em; }',
+    `pre.code-dark { background: #14212F; color: #E4EBF2; border-left: 3px solid ${codeConfig.accent}; }`,
+    `pre.code-light { background: #F6F8FA; color: #1F2933; border: 1px solid #DCE3EA; border-left: 3px solid ${codeConfig.accent}; }`,
+    'pre.code-output { background: #F5F7F9; color: #23313D; border: 1px solid #DCE3EA; font-size: 0.74em; }',
+    'pre.code-error { border-left-color: #C0392B; }',
+    'pre.code-norun { border-left-style: dashed; }',
     'ul, ol { margin: 0.4em 0 0.9em; padding-left: 1.4em; }',
     'li { margin: 0.15em 0; }',
     'ul.task-list { list-style: none; padding-left: 0.4em; }',
@@ -346,7 +367,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
   for (let i = 0; i < data.sections.length; i++) {
     const s = data.sections[i];
     const blocks = data.blocksBySectionId[s.id] ?? [];
-    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames);
+    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames, codeConfig);
     zip.file(`OEBPS/content/section-${String(i).padStart(3, '0')}.xhtml`, xhtml);
     if (s.includeInToc !== false) tocSections.push(s);
   }
@@ -464,7 +485,7 @@ export async function exportEpub(bookId: string): Promise<{ success: boolean; pa
 async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   const {
     Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel,
-    AlignmentType, BorderStyle, PageOrientation, ExternalHyperlink,
+    AlignmentType, BorderStyle, PageOrientation, ExternalHyperlink, ShadingType,
   } = await import('docx');
 
   /** Markdown en línea → runs de Word (negrita, cursiva, código, enlaces). */
@@ -510,6 +531,20 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
         case 'PARAGRAPH':
           children.push(new Paragraph({ children: inlineRuns(text) }));
           break;
+        case 'CODE': {
+          // Un párrafo por renglón, monoespaciado y sombreado (Word no tiene resaltado).
+          const c = parseCodeContent(block.contentJson);
+          const codeLines = text.replace(/\r\n/g, '\n').replace(/\t/g, '    ').replace(/\n+$/, '').split('\n');
+          codeLines.forEach((ln, idx) => {
+            children.push(new Paragraph({
+              children: [new TextRun({ text: ln || ' ', font: 'Consolas', size: c.variant === 'output' ? 15 : 16 })],
+              shading: { type: ShadingType.CLEAR, color: 'auto', fill: c.variant === 'output' ? 'F5F7F9' : 'EEF1F4' },
+              spacing: { before: idx === 0 ? 120 : 0, after: idx === codeLines.length - 1 ? 160 : 0, line: 240 },
+              keepLines: true,
+            }));
+          });
+          break;
+        }
         case 'LIST':
           for (const it of parseListMarkdown(text)) {
             if (it.kind === 'bullet') {

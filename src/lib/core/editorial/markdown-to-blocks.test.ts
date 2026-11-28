@@ -24,8 +24,15 @@ describe('parseMarkdownToBlockDrafts (marked)', () => {
   });
   it('código, cita, separador, salto y tabla', () => {
     const d = parseMarkdownToBlockDrafts('```sql\nSELECT 1;\n-- comentario\n```\n\n> cita\n\n---\n\n[[PAGE_BREAK]]\n\n| a | b |\n|---|---|\n| 1 | 2 |');
-    expect(d.map(x => x.blockType)).toEqual(['QUOTE', 'QUOTE', 'SEPARATOR', 'PAGE_BREAK', 'PARAGRAPH', 'PARAGRAPH']);
+    expect(d.map(x => x.blockType)).toEqual(['CODE', 'QUOTE', 'SEPARATOR', 'PAGE_BREAK', 'PARAGRAPH', 'PARAGRAPH']);
     expect(d[0]!.contentText).toBe('SELECT 1;\n-- comentario');
+    expect(JSON.parse(d[0]!.contentJson!)).toEqual({ language: 'sql', variant: 'code' });
+  });
+  it('variantes de código de pandoc', () => {
+    const d = parseMarkdownToBlockDrafts('```{.sql .norun}\nCREATE ...\n```\n\n```{.sql .error}\nSELECT 1/0;\n```\n\n```text\n ?column?\n```');
+    expect(d.map(x => JSON.parse(x.contentJson!))).toEqual([
+      { language: 'sql', variant: 'norun' }, { language: 'sql', variant: 'error' }, { language: '', variant: 'output' },
+    ]);
   });
   it('cajas ::: y nivel', () => {
     const d = parseMarkdownToBlockDrafts('::: nivel\nNivel: Intermedio\n:::\n\n::: cuidado\n**Ojo**: esto\n\n- a\n:::\n\nDespués');
@@ -36,7 +43,7 @@ describe('parseMarkdownToBlockDrafts (marked)', () => {
   });
   it('::: dentro de un bloque de código no abre caja', () => {
     const d = parseMarkdownToBlockDrafts('```\n::: nota\n```');
-    expect(d.map(x => x.blockType)).toEqual(['QUOTE']);
+    expect(d.map(x => x.blockType)).toEqual(['CODE']);
   });
   it('quita atributos de pandoc', () => {
     expect(stripPandocAttributes('Hola {.unnumbered #x}')).toBe('Hola');
@@ -58,7 +65,7 @@ describe.runIf(!!CAP && existsSync(CAP))('capítulo real', () => {
     const d = parseMarkdownToBlockDrafts(readFileSync(CAP, 'utf8'));
     const count = (t: string) => d.filter(x => x.blockType === t).length;
     expect(count('LIST')).toBeGreaterThan(10);
-    expect(count('QUOTE')).toBeGreaterThan(40);
+    expect(count('CODE')).toBeGreaterThan(40);
     expect(count('BADGE')).toBe(1);
     expect(d.some(x => x.contentText.includes('{.'))).toBe(false);
   });

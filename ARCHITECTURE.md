@@ -236,6 +236,7 @@ BookProject
 |---|---|---|
 | `HEADING_1`–`4` | Títulos jerárquicos | Campo corto |
 | `PARAGRAPH` | Texto corrido (admite formato en línea) | Textarea grande |
+| `CODE` | Código con resaltado; variantes código / sintaxis / error / salida (`contentJson`: `language`, `variant`) | Textarea monoespaciada (Enter conserva la sangría, Tab = 4 espacios, Ctrl/⌘+Enter = párrafo debajo) + selectores de lenguaje y tipo |
 | `LIST` | Lista con viñetas, numerada o de casillas, anidada; el texto es Markdown (`- `, `1. `, `- [ ] `, 2 espacios por nivel) | Textarea grande (Enter continúa la marca, Tab/Mayús+Tab cambian de nivel) |
 | `QUOTE` | Cita o bloque destacado | Textarea grande |
 | `CENTERED_PHRASE` | Dedicatoria, epígrafe | Textarea mediana |
@@ -253,10 +254,17 @@ El texto de los bloques de texto y de los elementos de lista es Markdown en lín
 - `mapInlineText()` — la guionización solo toca el texto normal, nunca el código ni los enlaces.
 Las reglas de énfasis son las de CommonMark simplificadas (`_` no actúa entre letras: `p_orden_id` sin comillas no se vuelve cursiva). Probado contra `marked` en los 2.000+ párrafos del libro técnico: mismo resultado.
 
+### Bloque Código (`code-content.ts`, `code-html.ts`)
+- Resaltado con **highlight.js** (núcleo + 18 lenguajes registrados a mano; `sql` usa la gramática `pgsql`). El HTML resaltado se parte en renglones del código fuente (`splitHighlightedLines` cierra y reabre los `<span>`), cada uno en un `<div class="cl">` con sangría francesa. Colores en línea según el tema.
+- Configuración del libro en `layout_settings.code_config_json` (migración v16; Maqueta → Código): tema oscuro/claro, color del filete, **columnas que deben caber** (el cuerpo baja en formatos estrechos sin pasar del rol «Código» ni del mínimo), renglones que no se parten, resaltado sí/no.
+- Variantes: `code`, `norun` (filete discontinuo), `error` (filete rojo), `output` (fondo claro, sin colores, un poco más pequeña).
+- Rol de estilo `CODE` (familia monoespaciada, cuerpo máximo, interlineado, márgenes).
+- EPUB: `<pre class="code code-dark|light|output">` con los mismos colores; DOCX: un párrafo sombreado por renglón en Consolas; Markdown: ``` con la info de pandoc (`{.sql .norun}`).
+
 ### Importación de Markdown (`markdown-to-blocks.ts`, `markdown-book-import.ts`)
 - Lexer de `marked`. `#`–`####` → Título 1–4 (sin atributos de pandoc `{…}`); párrafos con su formato en línea; listas → `LIST`; `>` → Cita; `---` → Separador; `[[PAGE_BREAK]]` y `<!-- pagebreak -->` → Salto; `<center>` → Línea centrada.
 - Cajas de pandoc `::: tipo … :::` → etiqueta (`HEADING_4`: «NOTA», «CUIDADO»…) + su contenido; `::: nivel` → Etiqueta en píldora. (Bloque Caja propio: fase 3.)
-- Código → Cita, conservando los saltos de línea (bloque Código propio: fase 2). Tablas → una línea por fila (bloque Tabla: fase 3).
+- Código → bloque Código: ```sql, ```{.sql .norun}, ```{.sql .error}; ```text / ```console → salida. Tablas → una línea por fila (bloque Tabla: fase 3).
 - Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano.
 
 ### Esquema SQLite (tablas activas)
@@ -295,7 +303,7 @@ Los estilos viven en `layout_settings.styles_json` como un `BookStyleMap` JSON s
 `TITLE`, `HEADING_1`, `HEADING_2`, `HEADING_3`, `HEADING_4`,
 `PARAGRAPH`, `QUOTE`, `CENTERED_PHRASE`, `TOC_ENTRY`,
 `CHAPTER_OPENING_LABEL`, `CHAPTER_OPENING_TITLE`,
-`BADGE` (Etiqueta «Día N»), `VERSE_TEXT` y `VERSE_REFERENCE` (Cita bíblica), `LIST` (Lista)
+`BADGE` (Etiqueta «Día N»), `VERSE_TEXT` y `VERSE_REFERENCE` (Cita bíblica), `LIST` (Lista), `CODE` (Código)
 
 ### Propiedades por rol (`BookStyleDefinition`)
 
@@ -350,6 +358,7 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 - `CHAPTER_OPENING.startOn` = `left` | `right` → la apertura cae en página par/impar (se inserta un blanco si hace falta). Si es el primer bloque de la sección, manda sobre «Iniciar en página derecha»
 - `SEPARATOR` → alto fijo según ornamento (`separator-content.ts`: línea, rombo, floritura, asterismo, puntos, espacio); SVG propios
 - `IMAGE` en el flujo → ancho `widthPercent` (100/75/50/33 % de la columna), alto según proporción
+- `CODE` → el motor mide cada renglón (`measureHtmlParts`, mismo HTML que se pinta) y el marco de la caja. Hasta `keepTogetherLines` renglones (24 por defecto) no se parte: si no cabe, pasa entero a la página siguiente. Más largo, se parte por renglones con al menos 3 a cada lado (`codeRange`); cada trozo es una caja propia, con esquinas redondeadas solo en los extremos reales. El cuerpo ajustado al ancho va en la colocación (`codeFontPt`) para que medida y render coincidan.
 - `LIST` → se parte entre páginas por elementos, nunca dentro de uno (`listRange` en la colocación). El HTML sale de `list-html.ts` y el motor mide cada elemento con `measureHtml` y suma separación y márgenes del rol «Lista» (el superior solo en el trozo que empieza la lista, el inferior en el que la termina). No deja un solo elemento al pie si la lista es larga, y un título anterior no se queda solo (keep-with-next con los dos primeros elementos).
 
 ### Cabecera y folio (`page-furniture.ts`)

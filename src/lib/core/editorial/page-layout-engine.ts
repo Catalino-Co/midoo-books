@@ -51,7 +51,9 @@ import { tocChunkHtml, tocRowHtml, TOC_ROW_GAP_PX, TOC_TITLE_GAP_PX } from './to
 import { parseListMarkdown, type ListItem } from './list-model';
 import { listItemAloneHtml, listItemGapPx, listMarginsPx } from './list-html';
 import { hasInlineMarkup, inlinePlainText, sliceInline } from './inline-markdown';
-import { computeLayoutEngineMetrics } from './document-layout-metrics';
+import { computeLayoutEngineMetrics, getEngineContentBoxMm } from './document-layout-metrics';
+import { fittedCodeFontPt, parseCodeConfig, parseCodeContent, type CodeConfig } from './code-content';
+import { codeBlockHtml, codeLineCount, codeLinesHtml, codeTextWidthMm, codeVariantMetrics } from './code-html';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
 /** Referencia histórica del motor v1 (A5 por defecto); el render real usa `engineMetrics`. */
@@ -118,6 +120,11 @@ export interface LayoutTextMeasurementAdapter {
   measureCaption?(text: string): number;
   /** Alto (unidades) de un bloque compuesto (composite-blocks.ts) dentro de flow-root. Opcional. */
   measureHtml?(html: string): number;
+  /**
+   * Alto total de un HTML y alto de cada elemento que cumple `selector` (renglones de
+   * un bloque de código). Mismo envoltorio flow-root que measureHtml.
+   */
+  measureHtmlParts?(html: string, selector: string): { total: number; parts: number[] };
 }
 
 const MM_PER_PT = 25.4 / 72;
@@ -513,6 +520,10 @@ class Paginator {
       const m = this.listMetrics(block, section);
       return m.heightOf(0, m.items.length);
     }
+    if (block.blockType === 'CODE') {
+      const m = this.codeMetrics(block, section);
+      return m.heightOf(0, m.total);
+    }
     const measured = this.measureTextBlockUnits(block, section, block.contentText, {
       continuedFromPreviousPage: false,
       continuesOnNextPage: false,
@@ -724,6 +735,13 @@ class Paginator {
 
     if (next.blockType === 'PARAGRAPH') {
       return estimateParagraphFragmentUnits(HEADING_KEEP_WITH_NEXT_LINES, false, this.bookStyles.PARAGRAPH, false);
+    }
+    if (next.blockType === 'CODE') {
+      // Un título no se queda solo al pie: debe caber el código entero si es corto o
+      // sus primeros renglones.
+      const m = this.codeMetrics(next, section);
+      const keep = this.codeConfig().keepTogetherLines;
+      return m.heightOf(0, m.total <= keep ? m.total : Math.min(m.total, 3));
     }
     if (next.blockType === 'LIST') {
       // Un título no se queda solo al pie: debe caber al menos el primer elemento.
@@ -1161,6 +1179,131 @@ class Paginator {
     return { items, heightOf };
   }
 
+  private codeConfigCache: CodeConfig | null = null;
+  private codeConfig(): CodeConfig {
+    return (this.codeConfigCache ??= parseCodeConfig(this.layoutSettings.codeConfigJson));
+  }
+
+  /** Cuerpo del código del libro (pt): el del rol «Código», ajustado al ancho de la caja. */
+  private codeFontPt(style: BookStyleDefinition): number {
+    const widthMm = codeTextWidthMm(getEngineContentBoxMm(this.layoutSettings).contentWidthMm);
+    return fittedCodeFontPt(style.fontSize, widthMm, this.codeConfig());
+  }
+
+  /**
+   * Alto de cada renglón de un bloque de código (medido en el DOM con el mismo HTML que
+   * se pinta) y función para el alto de un trozo [a, b).
+   */
+  private codeMetrics(block: DocumentBlock, section: DocumentSection): {
+    total: number;
+    fontPt: number;
+    heightOf: (start: number, end: number) => number;
+  } {
+    const style = this.effectiveStyle(section, block) ?? this.bookStyles.CODE;
+    const content = parseCodeContent(block.contentJson);
+    const config = this.codeConfig();
+    const fontPt = this.codeFontPt(style);
+    const total = codeLineCount(block.contentText);
+    const mTop = style.marginTop * (96 / 72);
+    const mBottom = style.marginBottom * (96 / 72);
+    let lineUnits: number[];
+    let frame: number;
+    const parts = this.textMeasurement?.measureHtmlParts;
+    if (parts) {
+      const lines = codeLinesHtml(block.contentText, content, config);
+      const html = codeBlockHtml(lines, { variant: content.variant, config, style, fontPt, start: 0, end: lines.length, total: lines.length });
+      const r = parts.call(this.textMeasurement, html, '.cl');
+      lineUnits = r.parts;
+      frame = Math.max(0, r.total - r.parts.reduce((a, b) => a + b, 0) - mTop - mBottom);
+    } else {
+      // Sin DOM (pruebas): renglones por columnas a partir del avance monoespaciado.
+      const { pt, lh } = codeVariantMetrics(content.variant, fontPt, style.lineHeight);
+      const widthPt = (codeTextWidthMm(getEngineContentBoxMm(this.layoutSettings).contentWidthMm) * 72) / 25.4;
+      const cols = Math.max(10, Math.floor(widthPt / (pt * 0.6)));
+      const linePx = pt * lh * (96 / 72);
+      lineUnits = block.contentText.replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n')
+        .map((l: string) => linePx * Math.max(1, Math.ceil(l.replace(/\t/g, '    ').length / cols)));
+      frame = 2 * 3.2 * this.unitsPerMm();
+    }
+    const heightOf = (start: number, end: number) => {
+      if (end <= start) return 0;
+      let h = frame;
+      for (let i = start; i < end; i++) h += lineUnits[i] ?? 0;
+      if (start === 0) h += mTop;
+      if (end >= total) h += mBottom;
+      return Math.ceil(h);
+    };
+    return { total, fontPt, heightOf };
+  }
+
+  /**
+   * Código en el flujo. Hasta `keepTogetherLines` renglones no se parte (pasa entero a
+   * la página siguiente si no cabe); más largo, se parte por renglones dejando al menos
+   * 3 renglones a cada lado del corte.
+   */
+  private placeCodeFlow(block: DocumentBlock, section: DocumentSection): void {
+    const { total, fontPt, heightOf } = this.codeMetrics(block, section);
+    const keepLines = this.codeConfig().keepTogetherLines;
+    const MIN_SIDE = 3;
+    const whole = heightOf(0, total);
+    const place = (start: number, end: number, fragmentIndex: number) => {
+      const h = heightOf(start, end);
+      this.placePlacement(section, {
+        block,
+        estimatedUnits: h,
+        codeRange: { start, end },
+        codeFontPt: fontPt,
+        debugMeta: {
+          fragmented: start > 0 || end < total,
+          continuedFromPreviousPage: start > 0,
+          continuesOnNextPage: end < total,
+          fragmentIndex,
+          wasSplit: start > 0 || end < total,
+          nonFragmentable: total <= keepLines,
+        },
+      }, h);
+    };
+
+    if (whole <= this.availableForPlacement()) {
+      place(0, total, 0);
+      if (block.pageBreakAfter) this.forceNext = true;
+      return;
+    }
+    const fitsOnFreshPage = whole <= this.metrics.pageBodyHeightUnits;
+    if ((total <= keepLines || block.keepTogether) && fitsOnFreshPage) {
+      if (this.used > 0) this.startNewContentPage('Bloque de código entero en la página siguiente');
+      place(0, total, 0);
+      if (block.pageBreakAfter) this.forceNext = true;
+      return;
+    }
+
+    let start = 0;
+    let fragmentIndex = 0;
+    while (start < total) {
+      const avail = this.availableForPlacement();
+      if (heightOf(start, total) <= avail) {
+        place(start, total, fragmentIndex);
+        break;
+      }
+      let end = start;
+      while (end < total && heightOf(start, end + 1) <= avail) end++;
+      // Huérfanas y viudas: al menos MIN_SIDE renglones a cada lado del corte.
+      if (total - end < MIN_SIDE) end = Math.max(start, total - MIN_SIDE);
+      if (end - start < MIN_SIDE && total - start > MIN_SIDE) end = start;
+      if (end === start) {
+        if (this.used > 0) {
+          this.startNewContentPage('Continuación de código');
+          continue;
+        }
+        end = Math.min(total, start + 1); // un renglón más alto que la página: se coloca igual
+      }
+      place(start, end, fragmentIndex++);
+      start = end;
+      if (start < total) this.startNewContentPage('Continuación de código');
+    }
+    if (block.pageBreakAfter) this.forceNext = true;
+  }
+
   /** Lista en el flujo: se parte entre páginas por elementos (nunca dentro de uno). */
   private placeListFlow(block: DocumentBlock, section: DocumentSection): void {
     const { items, heightOf } = this.listMetrics(block, section);
@@ -1298,6 +1441,11 @@ class Paginator {
 
     if (block.blockType === 'LIST' && !anchored) {
       this.placeListFlow(block, section);
+      return;
+    }
+
+    if (block.blockType === 'CODE' && !anchored) {
+      this.placeCodeFlow(block, section);
       return;
     }
 

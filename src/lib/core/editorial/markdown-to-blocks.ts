@@ -9,6 +9,7 @@
 import { marked, type Tokens } from 'marked';
 import type { BlockType } from '$lib/core/domain/block';
 import { serializeListMarkdown, type ListItem } from './list-model';
+import { codeContentFromFenceInfo, serializeCodeContent } from './code-content';
 
 /** Borrador listo para CreateBlockInput (sin sectionId). */
 export interface MarkdownBlockDraft {
@@ -138,11 +139,17 @@ function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[]): void {
         if (items.length) out.push({ blockType: 'LIST', contentText: serializeListMarkdown(items) });
         break;
       }
-      case 'code':
-        // Hasta que exista el bloque Código (fase 2), el código va en una cita que
-        // conserva los saltos de línea.
-        out.push({ blockType: 'QUOTE', contentText: String((t as Tokens.Code).text) });
+      case 'code': {
+        // Lenguaje y variante desde la «info» del bloque: ```sql · ```{.sql .norun} · ```text
+        const raw = String(t.raw ?? '');
+        const info = raw.match(/^\s{0,3}(?:`{3,}|~{3,})([^\n]*)/)?.[1] ?? String((t as Tokens.Code).lang ?? '');
+        out.push({
+          blockType: 'CODE',
+          contentText: String((t as Tokens.Code).text),
+          contentJson: serializeCodeContent(codeContentFromFenceInfo(info)),
+        });
         break;
+      }
       case 'blockquote': {
         const text = String((t as Tokens.Blockquote).text ?? '').trim();
         if (text) out.push({ blockType: 'QUOTE', contentText: text });
@@ -213,7 +220,8 @@ function splitFencedDivs(source: string): { kind: string | null; body: string }[
  *   - Párrafos con su formato en línea (negrita, cursiva, código, enlaces).
  *   - Listas (viñetas, numeradas, casillas, anidadas) → bloque Lista.
  *   - > cita → Cita · --- → Separador · [[PAGE_BREAK]] / <!-- pagebreak --> → Salto.
- *   - ```código``` → Cita (hasta la fase 2) · tablas → una línea por fila (hasta la fase 3).
+ *   - ```código``` → Código (lenguaje y variante: ```sql, ```{.sql .norun}, ```{.sql .error}, ```text = salida).
+ *   - Tablas → una línea por fila (hasta la fase 3).
  *   - ::: tipo … ::: → etiqueta («NOTA», «CUIDADO»…) + su contenido; ::: nivel → Etiqueta en píldora.
  * No crea secciones: todo el contenido pertenece a la sección actual.
  */

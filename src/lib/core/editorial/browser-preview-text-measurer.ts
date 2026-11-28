@@ -516,6 +516,20 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     return this.memo(`h|${html}`, () => this.measureHtmlUncached(html));
   }
 
+  /** Alto total y alto de cada elemento `selector` (renglones de código), en px. */
+  measureHtmlParts(html: string, selector: string): { total: number; parts: number[] } {
+    return this.memo(`p|${selector}|${html}`, () => {
+      this.host.innerHTML = '';
+      const wrapper = document.createElement('div');
+      wrapper.style.display = 'flow-root';
+      wrapper.innerHTML = html;
+      this.host.appendChild(wrapper);
+      const total = wrapper.getBoundingClientRect().height;
+      const parts = Array.from(wrapper.querySelectorAll<HTMLElement>(selector)).map(el => el.getBoundingClientRect().height);
+      return { total, parts };
+    });
+  }
+
   private measureHtmlUncached(html: string): number {
     this.host.innerHTML = '';
     const wrapper = document.createElement('div');

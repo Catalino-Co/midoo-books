@@ -81,3 +81,12 @@ describe('mapInlineText', () => {
     expect(mapInlineText('abc `abc` **abc**', t => t.toUpperCase())).toBe('ABC `abc` **ABC**');
   });
 });
+
+describe('estilos en línea', () => {
+  it('el CSS del código en línea no rompe el atributo style', () => {
+    const h = renderInlineHtml('a `b`');
+    const m = h.match(/<code style="([^"]*)">/);
+    expect(m).not.toBeNull();
+    expect(m![1]).toContain("font-family:'JetBrains Mono'");
+  });
+});

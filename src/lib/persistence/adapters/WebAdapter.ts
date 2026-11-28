@@ -78,6 +78,7 @@ function normalizeWebLayoutSettings(layout: LayoutSettings): LayoutSettings {
     safeAreaInsetMm: layout.safeAreaInsetMm ?? 0,
     stylesJson: layout.stylesJson ?? null,
     pageBackgroundJson: layout.pageBackgroundJson ?? null,
+    codeConfigJson: layout.codeConfigJson ?? null,
   };
 }
 

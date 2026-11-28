@@ -233,7 +233,8 @@ export function inlinePlainText(src: string): string {
 
 /** Estilo del código en línea. La familia sale del rol «Código» cuando exista (fase 2). */
 export const INLINE_CODE_CSS = [
-  'font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
+  // Comillas simples: va dentro de style="…".
+  "font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace",
   'font-size:0.86em',
   'background:rgba(20,33,47,0.07)',
   'padding:0 0.22em',

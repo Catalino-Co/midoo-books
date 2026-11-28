@@ -174,3 +174,56 @@ describe('bloque Lista', () => {
     expect(pl.listRange).toEqual({ start: 0, end: 3 });
   });
 });
+
+describe('bloque Código', () => {
+  const s = settings();
+  const fakeMeasurer = {
+    measureTextBlock: ({ text }: { text: string }) => ({ totalUnits: 18 * Math.max(1, Math.ceil(text.length / 60)), lineCount: 1 }),
+    splitParagraph: () => null,
+    measureHtml: () => 30,
+    // 12 px por renglón + 20 px de caja (relleno) + márgenes del rol.
+    measureHtmlParts: (html: string) => {
+      const n = (html.match(/class="cl"/g) ?? []).length;
+      const m = html.match(/margin-top:([\d.]+)pt;margin-bottom:([\d.]+)pt/);
+      const margins = m ? (Number(m[1]) + Number(m[2])) * 96 / 72 : 0;
+      return { total: n * 12 + 20 + margins, parts: Array(n).fill(12) };
+    },
+  };
+  const code = (n: number) => Array.from({ length: n }, (_, i) => `SELECT ${i};`).join('\n');
+
+  it('un bloque largo se parte por renglones, sin perder ninguno y con 3+ a cada lado', () => {
+    const b = block('s-1', 'CODE', { contentText: code(120), contentJson: '{"language":"sql","variant":"code"}' });
+    const r = buildPaginatedLayout(snapshot([b], s), { engineMetrics: browserMetrics(s), textMeasurement: fakeMeasurer });
+    const ranges = r.pages.flatMap(p => p.placements.filter(pl => pl.block?.id === b.id).map(pl => pl.codeRange!));
+    expect(ranges.length).toBeGreaterThan(1);
+    expect(ranges[0]!.start).toBe(0);
+    for (let i = 1; i < ranges.length; i++) expect(ranges[i]!.start).toBe(ranges[i - 1]!.end);
+    expect(ranges[ranges.length - 1]!.end).toBe(120);
+    for (const rg of ranges) expect(rg.end - rg.start).toBeGreaterThanOrEqual(3);
+    for (const p of r.pages) {
+      const used = p.placements.reduce((n, pl) => n + pl.estimatedUnits, 0);
+      expect(used).toBeLessThanOrEqual(r.pageBodyHeightUnits);
+    }
+  });
+
+  it('un bloque corto que no cabe pasa entero a la página siguiente', () => {
+    const filler = block('s-1', 'PARAGRAPH', { contentText: 'x'.repeat(60 * 28) });
+    const b = block('s-1', 'CODE', { contentText: code(20) });
+    const r = buildPaginatedLayout(snapshot([filler, b], s), { engineMetrics: browserMetrics(s), textMeasurement: fakeMeasurer });
+    const pls = r.pages.flatMap(p => p.placements).filter(pl => pl.block?.id === b.id);
+    expect(pls.length).toBe(1);
+    expect(pls[0]!.codeRange).toEqual({ start: 0, end: 20 });
+  });
+
+  it('el cuerpo del código se ajusta al ancho (A5 más pequeño que 7×10)', () => {
+    const b = block('s-1', 'CODE', { contentText: code(3) });
+    const a5 = settings({ pageWidth: 148, pageHeight: 210, marginInside: 18, marginOutside: 13 });
+    const big = settings({ pageWidth: 178, pageHeight: 254, marginInside: 18, marginOutside: 18, bodyFontSize: 10.3 });
+    const fa5 = buildPaginatedLayout(snapshot([b], a5), { engineMetrics: browserMetrics(a5), textMeasurement: fakeMeasurer })
+      .pages.flatMap(p => p.placements).find(pl => pl.block?.id === b.id)!.codeFontPt!;
+    const fbig = buildPaginatedLayout(snapshot([b], big), { engineMetrics: browserMetrics(big), textMeasurement: fakeMeasurer })
+      .pages.flatMap(p => p.placements).find(pl => pl.block?.id === b.id)!.codeFontPt!;
+    expect(fa5).toBeLessThan(fbig);
+    expect(fa5).toBeGreaterThanOrEqual(6.5);
+  });
+});

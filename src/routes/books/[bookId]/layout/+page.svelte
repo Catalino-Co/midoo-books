@@ -41,6 +41,7 @@
     serializePageBackground,
     type PageBackgroundKind,
   } from '$lib/core/editorial/page-decoration';
+  import { DEFAULT_CODE_CONFIG, parseCodeConfig, serializeCodeConfig, type CodeTheme } from '$lib/core/editorial/code-content';
   import { listAssets, assetDisplayUrl } from '$lib/services/assets.service';
   import { BOOK_TEMPLATES, type BookTemplateId } from '$lib/core/editorial/book-templates';
   import { applyTemplateDesign } from '$lib/services/book-templates.service';
@@ -72,6 +73,13 @@
   let bgAssetId = $state('');
   let bgOpacity = $state(1);
   let bgSkipFullPage = $state(true);
+  // Bloques de código (code-content.ts)
+  let codeTheme = $state<CodeTheme>(DEFAULT_CODE_CONFIG.theme);
+  let codeAccent = $state(DEFAULT_CODE_CONFIG.accent);
+  let codeFitColumns = $state(DEFAULT_CODE_CONFIG.fitColumns);
+  let codeMinFontPt = $state(DEFAULT_CODE_CONFIG.minFontPt);
+  let codeKeepLines = $state(DEFAULT_CODE_CONFIG.keepTogetherLines);
+  let codeHighlight = $state(DEFAULT_CODE_CONFIG.highlight);
   let imageAssets = $state<Asset[]>([]);
   let designTemplate = $state<BookTemplateId>('illustrated-novel');
   let confirmDesign = $state(false);
@@ -133,6 +141,13 @@
       bgAssetId = bg.assetId ?? '';
       bgOpacity = bg.opacity;
       bgSkipFullPage = bg.skipFullPage;
+      const cc = parseCodeConfig(layout.codeConfigJson);
+      codeTheme = cc.theme;
+      codeAccent = cc.accent;
+      codeFitColumns = cc.fitColumns;
+      codeMinFontPt = cc.minFontPt;
+      codeKeepLines = cc.keepTogetherLines;
+      codeHighlight = cc.highlight;
       sections = [...bookSections].sort((a, b) => a.orderIndex - b.orderIndex);
       showPageNumbers = layout.showPageNumbers;
       frontmatterStyle = layout.frontmatterNumberingStyle;
@@ -233,6 +248,14 @@
           skipFullPage: bgSkipFullPage,
         }),
         headerConfigJson: serializeHeaderConfig({ content: headerContent, position: headerPosition, uppercase: headerUppercase }),
+        codeConfigJson: serializeCodeConfig(parseCodeConfig(JSON.stringify({
+          theme: codeTheme,
+          accent: codeAccent,
+          fitColumns: Number(codeFitColumns),
+          minFontPt: Number(codeMinFontPt),
+          keepTogetherLines: Number(codeKeepLines),
+          highlight: codeHighlight,
+        }))),
         hyphenate,
         tocConfigJson: serializeLayoutTocConfig({
           showTitle: tocShowTitle,
@@ -567,6 +590,45 @@
           </label>
           <p class="field-help">Va a sangre en el PDF de imprenta. Una sección puede quitarlo desde su inspector (pestaña Sección). No se exporta al EPUB.</p>
         {/if}
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title">Código</h2>
+        <div class="field">
+          <label for="code-theme">Tema</label>
+          <select id="code-theme" class="input" bind:value={codeTheme}>
+            <option value="dark">Oscuro (fondo azul noche)</option>
+            <option value="light">Claro (fondo gris claro)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="code-accent">Color del filete</label>
+          <div class="orn-row">
+            <input id="code-accent" class="input input--color" type="color" bind:value={codeAccent} />
+            <span class="field-help">{codeAccent}</span>
+          </div>
+        </div>
+        <div class="field">
+          <label for="code-cols">Columnas que deben caber</label>
+          <input id="code-cols" class="input" type="number" min="0" max="200" step="1" bind:value={codeFitColumns} />
+          <p class="field-help">En formatos estrechos (A5, 6×9) la letra del código baja hasta que caben estas columnas, sin pasar del tamaño del estilo «Código» ni bajar del mínimo. 0 = sin ajuste.</p>
+        </div>
+        <div class="field">
+          <label for="code-min">Cuerpo mínimo (pt)</label>
+          <input id="code-min" class="input" type="number" min="4" max="14" step="0.1" bind:value={codeMinFontPt} />
+        </div>
+        <div class="field">
+          <label for="code-keep">No partir bloques de hasta (renglones)</label>
+          <input id="code-keep" class="input" type="number" min="0" max="200" step="1" bind:value={codeKeepLines} />
+          <p class="field-help">Un bloque más corto pasa entero a la página siguiente si no cabe; uno más largo se parte por renglones.</p>
+        </div>
+        <label class="toggle-row">
+          <span>
+            <strong>Resaltado de sintaxis</strong>
+            <small>Colores para palabras clave, textos y comentarios según el lenguaje de cada bloque.</small>
+          </span>
+          <input type="checkbox" bind:checked={codeHighlight} />
+        </label>
       </section>
 
       <section class="panel">

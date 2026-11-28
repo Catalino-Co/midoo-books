@@ -24,6 +24,7 @@ export const BLOCK_TYPE_VALUES = [
   'TITLE_PAGE',
   'PARAGRAPH',
   'LIST',
+  'CODE',
   'QUOTE',
   'IMAGE',
   'SEPARATOR',

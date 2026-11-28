@@ -77,6 +77,8 @@ export interface LayoutSettings {
   stylesJson:               string | null;      // JSON de estilos editoriales globales del libro
   /** Fondo de página del libro (page-decoration.ts). null = blanco. */
   pageBackgroundJson:       string | null;
+  /** Bloques de código del libro: tema, acento, columnas (code-config.ts). null = valores por defecto. */
+  codeConfigJson:           string | null;
 
   createdAt:                string;
   updatedAt:                string;
@@ -133,4 +135,5 @@ export const DEFAULT_LAYOUT_SETTINGS: Omit<LayoutSettings, 'id' | 'bookId' | 'cr
   tocConfigJson:            null,
   stylesJson:               null,
   pageBackgroundJson:       null,
+  codeConfigJson:           null,
 };

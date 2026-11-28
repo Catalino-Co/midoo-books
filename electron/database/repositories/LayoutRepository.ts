@@ -128,6 +128,7 @@ export function updateLayoutSettings(
   if ('tocConfigJson' in input) { fields.push('toc_config_json = ?'); values.push(input.tocConfigJson ?? null); }
   if ('stylesJson' in input) { fields.push('styles_json = ?'); values.push(input.stylesJson ?? null); }
   if ('pageBackgroundJson' in input) { fields.push('page_background_json = ?'); values.push(input.pageBackgroundJson ?? null); }
+  if ('codeConfigJson' in input) { fields.push('code_config_json = ?'); values.push(input.codeConfigJson ?? null); }
 
   if (fields.length === 0) return existing;
 

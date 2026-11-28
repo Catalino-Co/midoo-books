@@ -44,6 +44,10 @@ export interface PlacedBlock {
   syntheticType?: 'TOC';
   /** Bloque Lista partido entre páginas: elementos [start, end) de esta colocación. */
   listRange?: { start: number; end: number };
+  /** Bloque Código partido entre páginas: renglones [start, end) de esta colocación. */
+  codeRange?: { start: number; end: number };
+  /** Cuerpo del código (pt) ya ajustado al ancho de la caja (code-content.ts). */
+  codeFontPt?: number;
   debugMeta?: {
     fragmented?: boolean;
     continuedFromPreviousPage?: boolean;

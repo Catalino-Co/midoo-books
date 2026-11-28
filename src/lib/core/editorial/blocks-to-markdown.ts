@@ -15,6 +15,7 @@
  *   CHAPTER_OPENING  → # chapterLabel — title \n ## subtitle
  */
 
+import { fenceInfoForCode, parseCodeContent } from './code-content';
 import type { DocumentBlock } from '$lib/core/domain/block';
 import { parseVerseContent } from './composite-blocks';
 import type { DocumentSection } from '$lib/core/domain/section';
@@ -52,6 +53,13 @@ export function blockToMarkdown(block: DocumentBlock): string {
     case 'HEADING_3':         return `### ${text}`;
     case 'HEADING_4':         return `#### ${text}`;
     case 'PARAGRAPH':         return text;
+    case 'CODE': {
+      // Sin trim: la sangría del código importa. La valla crece si el código trae ```.
+      const code = (block.contentText ?? '').replace(/\n+$/, '');
+      let fence = '```';
+      while (code.includes(fence)) fence += '`';
+      return `${fence}${fenceInfoForCode(parseCodeContent(block.contentJson))}\n${code}\n${fence}`;
+    }
     case 'CENTERED_PHRASE':   return `<center>${text}</center>`;
     case 'SEPARATOR':         return '---';
     case 'PAGE_BREAK':        return '<!-- pagebreak -->';
