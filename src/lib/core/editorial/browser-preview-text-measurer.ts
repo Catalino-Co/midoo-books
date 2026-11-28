@@ -14,7 +14,8 @@ import {
   textBlockCss,
   textBlockTag,
 } from './block-render-css';
-import { breakCutCandidates, materializeTrailingSoftHyphen } from './hyphenation';
+import { breakCutCandidates, materializeTrailingSoftHyphenInline } from './hyphenation';
+import { hasInlineMarkup, inlinePlainText, renderInlineHtml, sliceInline } from './inline-markdown';
 
 const PT_TO_PX = 96 / 72;
 /** Sin holgura: el medidor usa el mismo CSS y ancho que el render. */
@@ -67,6 +68,12 @@ function cacheForEnv(env: string): Map<string, unknown> {
 /** Vacía la caché de mediciones (pruebas o cambios de fuentes fuera del flujo normal). */
 export function clearMeasurementCache(): void {
   cachesByEnv.clear();
+}
+
+/** Mismo contenido que pinta BookPage: Markdown en línea → HTML (o texto si no hay marcas). */
+function setInlineContent(el: HTMLElement, text: string): void {
+  if (hasInlineMarkup(text)) el.innerHTML = renderInlineHtml(text);
+  else el.textContent = text;
 }
 
 function lineHeightPx(style: BookStyleDefinition): number {
@@ -204,11 +211,14 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     minLinesAtPageBottom: number;
     minLinesAtPageTop: number;
   }): MeasuredParagraphSplit | null {
-    const text = input.text;
+    // `source` es Markdown en línea; los índices de renglón se calculan sobre el texto
+    // visible (`text`) y los trozos se vuelven a Markdown equilibrado con sliceInline.
+    const source = input.text;
+    const text = inlinePlainText(source);
     if (text.length < 2) return null;
 
     const element = this.appendParagraphMeasureElement(
-      text,
+      source,
       input.style,
       input.continuedFromPreviousPage,
       true,
@@ -229,7 +239,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     while (lo <= hi) {
       const mid = Math.floor((lo + hi) / 2);
       const cut = mid < lineCount ? lineStarts[mid]! : text.length;
-      const firstText = text.slice(0, cut);
+      const firstText = sliceInline(source, 0, cut);
       const firstMeasure = this.measureElement(
         'PARAGRAPH',
         firstText,
@@ -262,8 +272,8 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     // en mitad de una sílaba, se ajusta al corte válido más cercano (hyphenation.ts).
     for (const candidate of breakCutCandidates(text, cut)) {
       // Corte en mitad de palabra (guion blando): el guion debe verse al pie de página.
-      const firstText = materializeTrailingSoftHyphen(text.slice(0, candidate).replace(/\s+$/u, ''));
-      const restText = text.slice(candidate).replace(/^\s+/u, '');
+      const firstText = materializeTrailingSoftHyphenInline(sliceInline(source, 0, candidate).replace(/\s+$/u, ''));
+      const restText = sliceInline(source, candidate).replace(/^\s+/u, '');
       if (!restText || !firstText) continue;
 
       const firstMeasure = this.measureElement(
@@ -305,38 +315,44 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     minLinesAtPageBottom: number;
     minLinesAtPageTop: number;
   }): MeasuredParagraphSplit | null {
-    const normalized = input.text;
-    const words = normalized.split(/\s+/).filter(Boolean);
-    if (words.length < 2) return null;
+    // Cortes posibles: después de cada espacio del texto visible (las marcas de
+    // formato no cuentan; los trozos salen equilibrados con sliceInline).
+    const source = input.text;
+    const plain = inlinePlainText(source);
+    const cuts: number[] = [];
+    for (let i = 1; i < plain.length; i++) {
+      if (/\s/u.test(plain[i - 1]!) && !/\s/u.test(plain[i]!)) cuts.push(i);
+    }
+    if (cuts.length < 1) return null;
+    const piece = (n: number) => sliceInline(source, 0, cuts[n - 1]!).replace(/\s+$/u, '');
+    const restOf = (n: number) => sliceInline(source, cuts[n - 1]!);
 
     let lo = 1;
-    let hi = words.length - 1;
-    let bestFitWords = 0;
+    let hi = cuts.length;
+    let bestFit = 0;
 
     while (lo <= hi) {
       const mid = Math.floor((lo + hi) / 2);
-      const fragmentText = words.slice(0, mid).join(' ');
       const fragmentMeasure = this.measureElement(
         'PARAGRAPH',
-        fragmentText,
+        piece(mid),
         input.style,
         input.continuedFromPreviousPage,
         true,
       );
       if (fragmentMeasure.totalHeightPx <= input.availableUnits + SPLIT_FIT_TOLERANCE_PX) {
-        bestFitWords = mid;
+        bestFit = mid;
         lo = mid + 1;
       } else {
         hi = mid - 1;
       }
     }
 
-    if (bestFitWords <= 0 || bestFitWords >= words.length) return null;
-    for (let candidateWords = bestFitWords; candidateWords >= 1; candidateWords--) {
-      if (candidateWords >= words.length) continue;
-      const firstText = words.slice(0, candidateWords).join(' ');
-      const restText = words.slice(candidateWords).join(' ');
-      if (!restText) continue;
+    if (bestFit <= 0) return null;
+    for (let candidate = bestFit; candidate >= 1; candidate--) {
+      const firstText = piece(candidate);
+      const restText = restOf(candidate);
+      if (!restText.trim() || !firstText) continue;
 
       const firstMeasure = this.measureElement(
         'PARAGRAPH',
@@ -362,7 +378,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
         rest: restText,
         measuredUnits: Math.ceil(firstMeasure.totalHeightPx),
         fragmentLineCount: firstMeasure.lineCount,
-        widowOrphanAdjusted: candidateWords !== bestFitWords,
+        widowOrphanAdjusted: candidate !== bestFit,
       };
     }
 
@@ -373,31 +389,39 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
    * Índices UTF-16 de inicio de cada línea visual (alineado con el ajuste del navegador en esta caja).
    */
   private getVisualLineStartIndices(element: HTMLElement, text: string): number[] {
-    const textNode = element.firstChild;
-    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return [0];
-    const data = (textNode as Text).data;
-    if (data.length === 0) return [0];
-    if (data !== text) {
+    // Recorre todos los nodos de texto (negrita, cursiva y código son elementos
+    // aparte) con un índice global sobre el texto visible.
+    const nodes: Text[] = [];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text);
+    if (nodes.length === 0) return [0];
+    const joined = nodes.map(n => n.data).join('');
+    if (joined.length === 0) return [0];
+    if (joined !== text) {
       return [0];
     }
 
     const range = document.createRange();
     const starts: number[] = [0];
     let lineBaselineTop = Number.POSITIVE_INFINITY;
+    let global = 0;
 
-    for (let i = 0; i < text.length; i++) {
-      range.setStart(textNode, i);
-      range.setEnd(textNode, i + 1);
-      const rects = range.getClientRects();
-      if (!rects.length) continue;
-      const top = rects[0]!.top;
-      if (i === 0) {
-        lineBaselineTop = top;
-        continue;
-      }
-      if (top > lineBaselineTop + LINE_TOP_EPSILON_PX) {
-        starts.push(i);
-        lineBaselineTop = top;
+    for (const node of nodes) {
+      const data = node.data;
+      for (let i = 0; i < data.length; i++, global++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rects = range.getClientRects();
+        if (!rects.length) continue;
+        const top = rects[0]!.top;
+        if (global === 0) {
+          lineBaselineTop = top;
+          continue;
+        }
+        if (top > lineBaselineTop + LINE_TOP_EPSILON_PX) {
+          starts.push(global);
+          lineBaselineTop = top;
+        }
       }
     }
 
@@ -412,7 +436,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
   ): HTMLElement {
     this.host.innerHTML = '';
     const element = document.createElement('p');
-    element.textContent = text;
+    setInlineContent(element, text);
     element.style.cssText = textBlockCss('PARAGRAPH', style, {
       continuedFromPreviousPage,
       continuesOnNextPage,
@@ -442,7 +466,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     const wrapper = document.createElement('div');
     wrapper.style.display = 'flow-root';
     const element = document.createElement(this.tagNameForBlock(blockType));
-    element.textContent = text;
+    setInlineContent(element, text);
     element.style.cssText = textBlockCss(blockType, style, {
       continuedFromPreviousPage,
       continuesOnNextPage,

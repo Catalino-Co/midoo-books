@@ -58,6 +58,9 @@
   } from '$lib/core/editorial/separator-content';
   import { compositeBlockHtml, isCompositeBlockType } from '$lib/core/editorial/composite-blocks';
   import { tocChunkHtml } from '$lib/core/editorial/toc-html';
+  import { renderInlineHtml } from '$lib/core/editorial/inline-markdown';
+  import { parseListMarkdown } from '$lib/core/editorial/list-model';
+  import { listHtml } from '$lib/core/editorial/list-html';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -126,6 +129,15 @@
       continuedFromPreviousPage: pl.debugMeta?.continuedFromPreviousPage ?? false,
       continuesOnNextPage:       pl.debugMeta?.continuesOnNextPage ?? false,
     });
+  }
+
+  /** Estilo resuelto del bloque Lista (rol «Lista» + ajustes del bloque). */
+  function listStyle(pl: PlacedBlock): BookStyleDefinition {
+    return (pl.block && resolveEffectiveBookStyleForBlock(
+      settings,
+      page.primarySectionType ? { sectionType: page.primarySectionType } : null,
+      pl.block,
+    )) || bookStyles.LIST;
   }
 
   function overlayTextCss(style: BookStyleDefinition, textAlign: 'left' | 'center' | 'right'): string {
@@ -456,15 +468,21 @@
         {:else if pl.block && isCompositeBlockType(pl.block.blockType)}
           <div class="bp-block">{@html compositeHtml(pl)}</div>
 
+        {:else if pl.block?.blockType === 'LIST'}
+          {@const items = parseListMarkdown(pl.block.contentText)}
+          <!-- Mismo HTML que mide el motor (list-html.ts); puede ser un trozo de la lista. -->
+          <div class="bp-block">{@html listHtml(items, pl.listRange ?? { start: 0, end: items.length }, listStyle(pl))}</div>
+
         {:else if pl.block && isTextBlock(pl)}
           <div class="bp-block">
-            <svelte:element this={textBlockTag(pl.block.blockType)} style={textCss(pl)}>{bodyText(pl)}</svelte:element>
+            <!-- Markdown en línea (negrita, cursiva, código, enlaces): mismo HTML que mide el motor. -->
+            <svelte:element this={textBlockTag(pl.block.blockType)} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
           </div>
 
         {:else if pl.block}
           <!-- Tipo no textual desconocido: se dibuja como párrafo para no perder contenido -->
           <div class="bp-block">
-            <p style={textCss(pl)}>{bodyText(pl)}</p>
+            <p style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</p>
           </div>
         {/if}
       {/each}

@@ -142,3 +142,35 @@ describe('imágenes en el flujo', () => {
     }
   });
 });
+
+describe('bloque Lista', () => {
+  const s = settings();
+  const fakeMeasurer = {
+    // Cada elemento mide 20 px; el resto de bloques, 18 px por renglón estimado.
+    measureTextBlock: ({ text }: { text: string }) => ({ totalUnits: 18 * Math.max(1, Math.ceil(text.length / 60)), lineCount: 1 }),
+    splitParagraph: () => null,
+    measureHtml: (html: string) => (html.includes('class="li"') ? 20 : 30),
+  };
+
+  it('se parte entre páginas por elementos, sin perder ni repetir ninguno', () => {
+    const items = Array.from({ length: 60 }, (_, i) => `- elemento ${i + 1}`).join('\n');
+    const list = block('s-1', 'LIST', { contentText: items });
+    const r = buildPaginatedLayout(snapshot([list], s), { engineMetrics: browserMetrics(s), textMeasurement: fakeMeasurer });
+    const ranges = r.pages.flatMap(p => p.placements.filter(pl => pl.block?.id === list.id).map(pl => pl.listRange!));
+    expect(ranges.length).toBeGreaterThan(1);
+    expect(ranges[0]!.start).toBe(0);
+    for (let i = 1; i < ranges.length; i++) expect(ranges[i]!.start).toBe(ranges[i - 1]!.end);
+    expect(ranges[ranges.length - 1]!.end).toBe(60);
+    for (const p of r.pages) {
+      const used = p.placements.reduce((n, pl) => n + pl.estimatedUnits, 0);
+      expect(used).toBeLessThanOrEqual(r.pageBodyHeightUnits);
+    }
+  });
+
+  it('una lista corta va entera', () => {
+    const list = block('s-1', 'LIST', { contentText: '1. a\n2. b\n3. c' });
+    const r = buildPaginatedLayout(snapshot([list], s), { engineMetrics: browserMetrics(s), textMeasurement: fakeMeasurer });
+    const pl = r.pages.flatMap(p => p.placements).find(x => x.block?.id === list.id)!;
+    expect(pl.listRange).toEqual({ start: 0, end: 3 });
+  });
+});

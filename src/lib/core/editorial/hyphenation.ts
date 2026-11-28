@@ -11,6 +11,7 @@
 
 import hyphenEs from 'hyphen/es';
 import type { DocumentBlock } from '$lib/core/domain/block';
+import { mapInlineText } from './inline-markdown';
 
 export const SOFT_HYPHEN = '­';
 
@@ -18,7 +19,7 @@ export const SOFT_HYPHEN = '­';
 const MIN_WORD_LENGTH = 6;
 
 /** Bloques de texto corrido que se guionizan (los títulos nunca). */
-const HYPHENATED_BLOCK_TYPES = new Set<DocumentBlock['blockType']>(['PARAGRAPH', 'QUOTE', 'CENTERED_PHRASE']);
+const HYPHENATED_BLOCK_TYPES = new Set<DocumentBlock['blockType']>(['PARAGRAPH', 'QUOTE', 'CENTERED_PHRASE', 'LIST']);
 
 export function hyphenateSpanish(text: string): string {
   if (!text) return text;
@@ -29,10 +30,29 @@ export function stripSoftHyphens(text: string): string {
   return text.split(SOFT_HYPHEN).join('');
 }
 
+/** Guioniza el texto normal de un Markdown en línea (el `código` queda intacto). */
+export function hyphenateInline(source: string): string {
+  return mapInlineText(source, hyphenateSpanish);
+}
+
+/** Línea de lista: «  - [ ] texto» → se guioniza solo «texto». */
+const LIST_LINE_PREFIX = /^(\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?)/;
+
 /** Devuelve una copia del bloque con el texto guionizado (o el mismo si no aplica). */
 export function hyphenateBlock(block: DocumentBlock): DocumentBlock {
   if (!HYPHENATED_BLOCK_TYPES.has(block.blockType) || !block.contentText) return block;
-  return { ...block, contentText: hyphenateSpanish(block.contentText) };
+  if (block.blockType === 'LIST') {
+    const text = block.contentText
+      .split('\n')
+      .map((line: string) => {
+        const m = line.match(LIST_LINE_PREFIX);
+        const prefix = m ? m[1]! : line.match(/^\s*/u)![0];
+        return prefix + hyphenateInline(line.slice(prefix.length));
+      })
+      .join('\n');
+    return { ...block, contentText: text };
+  }
+  return { ...block, contentText: hyphenateInline(block.contentText) };
 }
 
 /**
@@ -42,6 +62,11 @@ export function hyphenateBlock(block: DocumentBlock): DocumentBlock {
  */
 export function materializeTrailingSoftHyphen(fragment: string): string {
   return fragment.endsWith(SOFT_HYPHEN) ? `${fragment.slice(0, -1)}-` : fragment;
+}
+
+/** Igual, para un trozo en Markdown en línea: el guion blando puede ir antes de «**» o «_». */
+export function materializeTrailingSoftHyphenInline(fragment: string): string {
+  return fragment.replace(/\u00AD((?:\*\*|_)*)$/u, '-$1');
 }
 
 /** ¿Se puede partir el texto justo antes del índice `cut`? (tras espacio, guion blando o guion). */

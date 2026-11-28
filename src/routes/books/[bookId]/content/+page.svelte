@@ -9,6 +9,7 @@
    * Persistencia vía content.service.ts → IPlatformAdapter → IPC → SQLite.
    */
 
+  import { listEnter, listIndent, listRemoveCurrentLine } from '$lib/core/editorial/list-model';
   import { onMount }   from 'svelte';
   import { page }      from '$app/stores';
   import { goto }      from '$app/navigation';
@@ -278,6 +279,7 @@
       case 'HEADING_3':       return 'H3';
       case 'HEADING_4':       return 'H4';
       case 'PARAGRAPH':       return '¶';
+      case 'LIST':            return '☰';
       case 'QUOTE':           return '"';
       case 'CENTERED_PHRASE': return '⊙';
       case 'SEPARATOR':       return '—';
@@ -310,6 +312,7 @@
       case 'HEADING_3': return 'Encabezado';
       case 'HEADING_4': return 'Epígrafe o etiqueta';
       case 'QUOTE':     return 'Cita o texto destacado…';
+      case 'LIST':      return '- Primer elemento   (1. numerada · - [ ] casilla · 2 espacios = subnivel)';
       case 'CENTERED_PHRASE': return 'Frase centrada, dedicatoria…';
       case 'BADGE':     return 'Día {n}';
       case 'VERSE':     return 'Versículo (opcional): «Venid en pos de mí…»';
@@ -351,6 +354,32 @@
 
   async function handleWriteKeydown(e: KeyboardEvent, blockId: string, blockIndex: number) {
     const el = e.target as HTMLTextAreaElement;
+
+    // Lista: Enter continúa la marca, Tab / Mayús+Tab cambian de nivel y Enter en un
+    // elemento vacío sale de la lista (crea un párrafo debajo).
+    const current = blocks.find(b => b.id === blockId);
+    if (current?.blockType === 'LIST' && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      const applyEdit = (edit: { value: string; caret: number }) => {
+        el.value = edit.value;
+        el.selectionStart = el.selectionEnd = edit.caret;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        applyEdit(listIndent(el.value, el.selectionStart, e.shiftKey));
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        const edit = listEnter(el.value, el.selectionStart);
+        if (edit) {
+          e.preventDefault();
+          applyEdit(edit);
+          return;
+        }
+        // Elemento vacío: se quita su marca y se sigue con el comportamiento normal (párrafo nuevo).
+        applyEdit(listRemoveCurrentLine(el.value, el.selectionStart));
+      }
+    }
 
     // Enter (sin Shift) → nuevo párrafo debajo
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -464,6 +493,7 @@
   /** Tipos disponibles en el picker rápido del gutter */
   const WRITE_QUICK_TYPES: { type: BlockType; label: string; hint: string }[] = [
     { type: 'PARAGRAPH',       label: '¶',   hint: 'Párrafo' },
+    { type: 'LIST',            label: '☰',   hint: 'Lista' },
     { type: 'HEADING_1',       label: 'H1',  hint: 'Título principal' },
     { type: 'HEADING_2',       label: 'H2',  hint: 'Subtítulo' },
     { type: 'HEADING_3',       label: 'H3',  hint: 'Subtítulo 3' },
@@ -514,6 +544,7 @@
 
   const SLASH_INSERT_TYPES: BlockType[] = [
     'PARAGRAPH',
+    'LIST',
     'HEADING_1',
     'HEADING_2',
     'QUOTE',
@@ -528,6 +559,7 @@
 
   const SLASH_ALIASES: Partial<Record<BlockType, string[]>> = {
     PARAGRAPH:       ['p', 'parrafo', 'paragraph', 'texto'],
+    LIST:            ['lista', 'list', 'vinetas', 'viñetas', 'numerada', 'checklist', 'casillas', 'ul', 'ol'],
     HEADING_1:       ['h1', 'titulo', 'title'],
     HEADING_2:       ['h2', 'subtitulo', 'subtitle'],
     QUOTE:           ['cita', 'quote', 'blockquote'],

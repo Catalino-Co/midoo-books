@@ -289,6 +289,7 @@ export async function importMarkdownBook(
       sectionId:   section.id,
       blockType:   b.blockType,
       contentText: b.contentText,
+      contentJson: b.contentJson ?? null,
     })));
   }
 
@@ -326,6 +327,7 @@ export async function importMarkdownBlocksToSection(
     sectionId,
     blockType:   d.blockType,
     contentText: d.contentText,
+    contentJson: d.contentJson ?? null,
   })));
 
   return listBlocks(sectionId);

@@ -48,6 +48,9 @@ import {
 } from './toc-generation';
 import type { TocConfig, TocEntry } from './toc-model';
 import { tocChunkHtml, tocRowHtml, TOC_ROW_GAP_PX, TOC_TITLE_GAP_PX } from './toc-html';
+import { parseListMarkdown, type ListItem } from './list-model';
+import { listItemAloneHtml, listItemGapPx, listMarginsPx } from './list-html';
+import { hasInlineMarkup, inlinePlainText, sliceInline } from './inline-markdown';
 import { computeLayoutEngineMetrics } from './document-layout-metrics';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
@@ -506,6 +509,10 @@ class Paginator {
     if (block.blockType === 'BADGE' || block.blockType === 'VERSE') {
       return this.compositeBlockUnits(block, section);
     }
+    if (block.blockType === 'LIST') {
+      const m = this.listMetrics(block, section);
+      return m.heightOf(0, m.items.length);
+    }
     const measured = this.measureTextBlockUnits(block, section, block.contentText, {
       continuedFromPreviousPage: false,
       continuesOnNextPage: false,
@@ -682,6 +689,22 @@ class Paginator {
 
     if (fitLines <= 0 || fitLines >= lines.length) return null;
 
+    if (hasInlineMarkup(text)) {
+      // Con formato en línea, el corte se hace sobre el texto visible y cada trozo se
+      // vuelve Markdown equilibrado (no deja «**» abiertos entre páginas).
+      const words = lines.slice(0, fitLines).join(' ').split(/\s+/u).filter(Boolean).length;
+      const plain = inlinePlainText(text);
+      const re = /\S+/gu;
+      let cut = plain.length;
+      for (let n = 0, m = re.exec(plain); m; m = re.exec(plain)) {
+        if (++n === words) { cut = m.index + m[0].length; break; }
+      }
+      const first = sliceInline(text, 0, cut).replace(/\s+$/u, '');
+      const rest = sliceInline(text, cut).replace(/^\s+/u, '');
+      if (first && rest) return { first, rest, lineCount: fitLines, startLine: 0, widowOrphanAdjusted };
+      return null;
+    }
+
     return {
       first: lines.slice(0, fitLines).join('\n'),
       rest: lines.slice(fitLines).join('\n'),
@@ -701,6 +724,12 @@ class Paginator {
 
     if (next.blockType === 'PARAGRAPH') {
       return estimateParagraphFragmentUnits(HEADING_KEEP_WITH_NEXT_LINES, false, this.bookStyles.PARAGRAPH, false);
+    }
+    if (next.blockType === 'LIST') {
+      // Un título no se queda solo al pie: debe caber al menos el primer elemento.
+      // (dos si la lista es larga: la lista tampoco deja un solo elemento al pie).
+      const m = this.listMetrics(next, section);
+      return m.heightOf(0, Math.min(m.items.length > 2 ? 2 : 1, m.items.length));
     }
     if (next.blockType === 'QUOTE') {
       return estimateQuoteFragmentUnits(
@@ -1106,6 +1135,80 @@ class Paginator {
     }
   }
 
+  /** Alto de cada elemento de una lista y función para el alto de un trozo [a, b). */
+  private listMetrics(block: DocumentBlock, section: DocumentSection): {
+    items: ListItem[];
+    heightOf: (start: number, end: number) => number;
+  } {
+    const style = this.effectiveStyle(section, block) ?? this.bookStyles.LIST;
+    const items = parseListMarkdown(block.contentText);
+    const gap = listItemGapPx(style);
+    const margins = listMarginsPx(style);
+    const measureHtml = this.textMeasurement?.measureHtml?.bind(this.textMeasurement);
+    const chars = charsPerLineForStyle(this.metrics.charsPerLine, style, this.bookStyles.PARAGRAPH);
+    const itemUnits = items.map(it => (measureHtml
+      ? measureHtml(listItemAloneHtml(it, style))
+      : estimateTextBlockUnits(inlinePlainText(it.text), { ...style, marginTop: 0, marginBottom: 0 }, Math.max(10, chars - 4 - it.level * 3))));
+    const heightOf = (start: number, end: number) => {
+      if (end <= start) return 0;
+      let h = 0;
+      for (let i = start; i < end; i++) h += itemUnits[i]!;
+      h += gap * (end - start - 1);
+      if (start === 0) h += margins.top;
+      if (end >= items.length) h += margins.bottom;
+      return Math.ceil(h);
+    };
+    return { items, heightOf };
+  }
+
+  /** Lista en el flujo: se parte entre páginas por elementos (nunca dentro de uno). */
+  private placeListFlow(block: DocumentBlock, section: DocumentSection): void {
+    const { items, heightOf } = this.listMetrics(block, section);
+    if (items.length === 0) {
+      this.placePlacement(section, { block, estimatedUnits: 0, listRange: { start: 0, end: 0 } }, 0);
+      return;
+    }
+    const total = heightOf(0, items.length);
+    // keepTogether: la lista entera en una página si cabe en una.
+    if (block.keepTogether && total <= this.metrics.pageBodyHeightUnits && total > this.availableForPlacement() && this.used > 0) {
+      this.startNewContentPage('keepTogether en lista');
+    }
+    let start = 0;
+    let fragmentIndex = 0;
+    while (start < items.length) {
+      const avail = this.availableForPlacement();
+      let end = start;
+      while (end < items.length && heightOf(start, end + 1) <= avail) end++;
+      // Evitar un solo elemento al pie si quedan varios (huérfana de lista).
+      if (end === start + 1 && items.length - start > 2 && this.used > 0 && start === 0) end = start;
+      if (end === start) {
+        if (this.used > 0) {
+          this.startNewContentPage('Continuación de lista');
+          continue;
+        }
+        end = start + 1; // un elemento más alto que la página: se coloca igual
+      }
+      const h = heightOf(start, end);
+      this.placePlacement(section, {
+        block,
+        estimatedUnits: h,
+        listRange: { start, end },
+        debugMeta: {
+          fragmented: start > 0 || end < items.length,
+          continuedFromPreviousPage: start > 0,
+          continuesOnNextPage: end < items.length,
+          fragmentIndex,
+          wasSplit: start > 0 || end < items.length,
+          nonFragmentable: false,
+        },
+      }, h);
+      fragmentIndex++;
+      start = end;
+      if (start < items.length) this.startNewContentPage('Continuación de lista');
+    }
+    if (block.pageBreakAfter) this.forceNext = true;
+  }
+
   placeBlock(block: DocumentBlock, section: DocumentSection, next: DocumentBlock | undefined): void {
     if (this.forceNext) {
       this.startNewContentPage('Salto pendiente (pageBreakAfter anterior)');
@@ -1190,6 +1293,11 @@ class Paginator {
 
     if (block.blockType === 'PARAGRAPH' && !anchored) {
       this.placeParagraphFlow(block, section);
+      return;
+    }
+
+    if (block.blockType === 'LIST' && !anchored) {
+      this.placeListFlow(block, section);
       return;
     }
 

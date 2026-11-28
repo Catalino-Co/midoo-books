@@ -7,10 +7,12 @@ import type { SectionType } from '$lib/core/domain/section';
 import type { BlockType } from '$lib/core/domain/block';
 import {
   parseMarkdownToBlockDrafts,
+  stripPandocAttributes,
   validateMarkdownForImport,
   type MarkdownBlockDraft,
 } from './markdown-to-blocks';
 import { inferSectionTypeFromTitle } from './section-title-heuristic';
+import { inlinePlainText } from './inline-markdown';
 import { blockTypeLabel } from './block-type-catalog';
 
 /** Línea de título de sección: un solo `#` ATX, sin duplicar el título como bloque H1. */
@@ -59,11 +61,19 @@ export function segmentMarkdownBookByH1(source: string): { title: string; body: 
     currentBody = [];
   }
 
+  // Un «#» dentro de un bloque de código (comentario de bash, por ejemplo) no abre sección.
+  let fence: string | null = null;
   for (const line of lines) {
-    const m = line.match(TOP_LEVEL_H1);
+    const f = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (f) {
+      if (!fence) fence = f[1]![0]!.repeat(3);
+      else if (line.trim().startsWith(fence)) fence = null;
+    }
+    const m = fence || f ? null : line.match(TOP_LEVEL_H1);
     if (m) {
       flushSection();
-      const heading = m[1].trim();
+      // El título de la sección es texto plano (índice, cabeceras): sin marcas de formato.
+      const heading = inlinePlainText(stripPandocAttributes(m[1].trim()));
       currentTitle = heading.length > 0 ? heading : '(Sin título)';
     } else if (currentTitle === null) {
       preamble.push(line);

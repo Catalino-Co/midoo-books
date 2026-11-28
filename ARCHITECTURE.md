@@ -235,7 +235,8 @@ BookProject
 | Tipo | Descripción | Superficie de edición |
 |---|---|---|
 | `HEADING_1`–`4` | Títulos jerárquicos | Campo corto |
-| `PARAGRAPH` | Texto corrido | Textarea grande |
+| `PARAGRAPH` | Texto corrido (admite formato en línea) | Textarea grande |
+| `LIST` | Lista con viñetas, numerada o de casillas, anidada; el texto es Markdown (`- `, `1. `, `- [ ] `, 2 espacios por nivel) | Textarea grande (Enter continúa la marca, Tab/Mayús+Tab cambian de nivel) |
 | `QUOTE` | Cita o bloque destacado | Textarea grande |
 | `CENTERED_PHRASE` | Dedicatoria, epígrafe | Textarea mediana |
 | `IMAGE` | Imagen con caption y alt | Inspector visual |
@@ -243,6 +244,20 @@ BookProject
 | `PAGE_BREAK` | Salto de página explícito | Sin texto |
 | `CHAPTER_OPENING` | Hero de apertura de capítulo (imagen + texto posicionado) | Inspector estructurado |
 | `TITLE_PAGE` | Portadilla con slots fijos (serie, título, autor, editorial) | Inspector estructurado |
+
+### Formato en línea (`inline-markdown.ts`)
+El texto de los bloques de texto y de los elementos de lista es Markdown en línea: `**negrita**`, `*cursiva*`/`_cursiva_`, `` `código` ``, `[texto](https://…)` y escapes con `\`. Un único análisis (segmentos con marcas, en caché) sirve para:
+- `renderInlineHtml()` — HTML que pintan `BookPage` y el medidor (mismo HTML → misma altura). El EPUB usa la variante sin estilos en línea; el DOCX convierte los segmentos en *runs*.
+- `inlinePlainText()` — texto visible (cortes de página, vista de lista del editor, títulos de sección importados).
+- `sliceInline()` — un trozo del texto visible otra vez en Markdown equilibrado: un párrafo partido entre páginas no deja `**` abiertos.
+- `mapInlineText()` — la guionización solo toca el texto normal, nunca el código ni los enlaces.
+Las reglas de énfasis son las de CommonMark simplificadas (`_` no actúa entre letras: `p_orden_id` sin comillas no se vuelve cursiva). Probado contra `marked` en los 2.000+ párrafos del libro técnico: mismo resultado.
+
+### Importación de Markdown (`markdown-to-blocks.ts`, `markdown-book-import.ts`)
+- Lexer de `marked`. `#`–`####` → Título 1–4 (sin atributos de pandoc `{…}`); párrafos con su formato en línea; listas → `LIST`; `>` → Cita; `---` → Separador; `[[PAGE_BREAK]]` y `<!-- pagebreak -->` → Salto; `<center>` → Línea centrada.
+- Cajas de pandoc `::: tipo … :::` → etiqueta (`HEADING_4`: «NOTA», «CUIDADO»…) + su contenido; `::: nivel` → Etiqueta en píldora. (Bloque Caja propio: fase 3.)
+- Código → Cita, conservando los saltos de línea (bloque Código propio: fase 2). Tablas → una línea por fila (bloque Tabla: fase 3).
+- Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano.
 
 ### Esquema SQLite (tablas activas)
 
@@ -280,7 +295,7 @@ Los estilos viven en `layout_settings.styles_json` como un `BookStyleMap` JSON s
 `TITLE`, `HEADING_1`, `HEADING_2`, `HEADING_3`, `HEADING_4`,
 `PARAGRAPH`, `QUOTE`, `CENTERED_PHRASE`, `TOC_ENTRY`,
 `CHAPTER_OPENING_LABEL`, `CHAPTER_OPENING_TITLE`,
-`BADGE` (Etiqueta «Día N»), `VERSE_TEXT` y `VERSE_REFERENCE` (Cita bíblica)
+`BADGE` (Etiqueta «Día N»), `VERSE_TEXT` y `VERSE_REFERENCE` (Cita bíblica), `LIST` (Lista)
 
 ### Propiedades por rol (`BookStyleDefinition`)
 
@@ -335,6 +350,7 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 - `CHAPTER_OPENING.startOn` = `left` | `right` → la apertura cae en página par/impar (se inserta un blanco si hace falta). Si es el primer bloque de la sección, manda sobre «Iniciar en página derecha»
 - `SEPARATOR` → alto fijo según ornamento (`separator-content.ts`: línea, rombo, floritura, asterismo, puntos, espacio); SVG propios
 - `IMAGE` en el flujo → ancho `widthPercent` (100/75/50/33 % de la columna), alto según proporción
+- `LIST` → se parte entre páginas por elementos, nunca dentro de uno (`listRange` en la colocación). El HTML sale de `list-html.ts` y el motor mide cada elemento con `measureHtml` y suma separación y márgenes del rol «Lista» (el superior solo en el trozo que empieza la lista, el inferior en el que la termina). No deja un solo elemento al pie si la lista es larga, y un título anterior no se queda solo (keep-with-next con los dos primeros elementos).
 
 ### Cabecera y folio (`page-furniture.ts`)
 - `footerConfigJson`: `folioStyle` (`plain` 7 · `dashes` — 7 — · `dots` · 7 · · `brackets` [ 7 ]) y `position` (`center` | `outside`).

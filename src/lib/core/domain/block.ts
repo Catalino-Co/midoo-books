@@ -23,6 +23,7 @@ export const BLOCK_TYPE_VALUES = [
   'CHAPTER_OPENING',
   'TITLE_PAGE',
   'PARAGRAPH',
+  'LIST',
   'QUOTE',
   'IMAGE',
   'SEPARATOR',
@@ -42,7 +43,12 @@ const _canonical = new Set<string>(BLOCK_TYPE_VALUES);
  * Mapea valores legacy (fase 2) y variantes en minúsculas al tipo canónico.
  */
 export function normalizeBlockType(raw: string): BlockType {
-  const key = raw.trim().toLowerCase();
+  // Valores canónicos primero: «LIST» es el bloque Lista; «list» (minúsculas) es un
+  // valor heredado de la fase 2 que se leía como párrafo.
+  const t0 = raw.trim();
+  if (_canonical.has(t0)) return t0 as BlockType;
+
+  const key = t0.toLowerCase();
   const fromLower: Record<string, BlockType> = {
     heading_1: 'HEADING_1',
     heading_2: 'HEADING_2',

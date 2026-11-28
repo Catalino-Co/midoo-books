@@ -42,6 +42,8 @@ export interface PlacedBlock {
   tocEntries?: TocEntry[];
   tocConfig?: TocConfig;
   syntheticType?: 'TOC';
+  /** Bloque Lista partido entre páginas: elementos [start, end) de esta colocación. */
+  listRange?: { start: number; end: number };
   debugMeta?: {
     fragmented?: boolean;
     continuedFromPreviousPage?: boolean;

@@ -22,8 +22,11 @@ import type { ExportJob, ExportType, CreateExportJobInput, UpdateExportJobInput 
 import { bookToMarkdown }      from '$lib/core/editorial/blocks-to-markdown';
 import { resolveBookStyles }   from '$lib/core/editorial/book-styles';
 import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
+import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
 import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/separator-content';
 import { applyBadgeNumbering, parseVerseContent } from '$lib/core/editorial/composite-blocks';
+import { parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inline-markdown';
+import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
 
 // ─── Tipo agregado ────────────────────────────────────────────────────────────
 
@@ -158,13 +161,16 @@ function blocksToXhtml(
 
   for (const b of blocks) {
     const text = xmlEsc(b.contentText ?? '');
+    // Formato en línea → <strong>/<em>/<code>/<a> (sin estilos en línea: van en main.css).
+    const rich = inlineXhtml(b.contentText ?? '');
     switch (b.blockType) {
-      case 'HEADING_1': lines.push(`  <h1>${text}</h1>`); break;
-      case 'HEADING_2': lines.push(`  <h2>${text}</h2>`); break;
-      case 'HEADING_3': lines.push(`  <h3>${text}</h3>`); break;
-      case 'HEADING_4': lines.push(`  <h4>${text}</h4>`); break;
-      case 'PARAGRAPH': lines.push(`  <p>${text}</p>`); break;
-      case 'CENTERED_PHRASE': lines.push(`  <p class="centered">${text}</p>`); break;
+      case 'HEADING_1': lines.push(`  <h1>${rich}</h1>`); break;
+      case 'HEADING_2': lines.push(`  <h2>${rich}</h2>`); break;
+      case 'HEADING_3': lines.push(`  <h3>${rich}</h3>`); break;
+      case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
+      case 'PARAGRAPH': lines.push(`  <p>${rich}</p>`); break;
+      case 'LIST': lines.push(`  ${listToNestedHtml(parseListMarkdown(b.contentText ?? ''), inlineXhtml)}`); break;
+      case 'CENTERED_PHRASE': lines.push(`  <p class="centered">${rich}</p>`); break;
       case 'SEPARATOR': {
         const orn = parseSeparatorContent(b.contentJson).ornament;
         const glyph = separatorTextGlyph(orn);
@@ -186,7 +192,7 @@ function blocksToXhtml(
       case 'QUOTE': {
         const qlines = (b.contentText ?? '').split('\n');
         lines.push('  <blockquote>');
-        qlines.forEach(l => lines.push(`    <p>${xmlEsc(l)}</p>`));
+        qlines.forEach(l => lines.push(`    <p>${inlineXhtml(l)}</p>`));
         lines.push('  </blockquote>');
         break;
       }
@@ -224,6 +230,11 @@ function blocksToXhtml(
   lines.push('</body>');
   lines.push('</html>');
   return lines.join('\n');
+}
+
+/** Markdown en línea → XHTML válido para EPUB. */
+function inlineXhtml(md: string): string {
+  return renderInlineHtml(md, { bare: true });
 }
 
 function xmlEsc(s: string): string {
@@ -301,6 +312,11 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     '.page-break { page-break-after: always; height: 0; margin: 0; padding: 0; }',
     'hr { border: none; border-top: 1px solid currentColor; opacity: 0.4; margin: 1em 0; }',
     'img { max-width: 100%; }',
+    "code { font-family: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 0.88em; }",
+    'ul, ol { margin: 0.4em 0 0.9em; padding-left: 1.4em; }',
+    'li { margin: 0.15em 0; }',
+    'ul.task-list { list-style: none; padding-left: 0.4em; }',
+    'li.task .task-box { display: inline-block; width: 1.2em; }',
   ].filter(Boolean).join('\n');
   zip.file('OEBPS/styles/main.css', css);
 
@@ -448,12 +464,26 @@ export async function exportEpub(bookId: string): Promise<{ success: boolean; pa
 async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   const {
     Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel,
-    AlignmentType, BorderStyle, PageOrientation,
+    AlignmentType, BorderStyle, PageOrientation, ExternalHyperlink,
   } = await import('docx');
 
-  const { widthMm, heightMm } = await import('$lib/core/editorial/document-page-geometry').then(m =>
-    m.pageDimensionsMm(data.layout)
-  );
+  /** Markdown en línea → runs de Word (negrita, cursiva, código, enlaces). */
+  const inlineRuns = (md: string, base: { italics?: boolean; bold?: boolean } = {}) =>
+    parseInline(md).map(seg => {
+      const run = new TextRun({
+        text: seg.text,
+        bold: base.bold || seg.strong || undefined,
+        italics: base.italics || seg.em || undefined,
+        font: seg.code ? 'Consolas' : undefined,
+        style: seg.href ? 'Hyperlink' : undefined,
+      });
+      const href = seg.href ? safeHref(seg.href) : null;
+      return href && /^(https?:|mailto:)/i.test(href) ? new ExternalHyperlink({ link: href, children: [run] }) : run;
+    });
+
+  // Import estático: el import dinámico de un módulo que ya está en el paquete fallaba en
+  // el build de producción («pageDimensionsMm is not a function»).
+  const { widthMm, heightMm } = pageDimensionsMm(data.layout);
 
   // 1 mm = 56.69 twips; docx uses twips
   const toTwips = (mm: number) => Math.round(mm * 56.69);
@@ -466,29 +496,42 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
 
       switch (block.blockType) {
         case 'HEADING_1':
-          children.push(new Paragraph({ text, heading: HeadingLevel.HEADING_1 }));
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_1 }));
           break;
         case 'HEADING_2':
-          children.push(new Paragraph({ text, heading: HeadingLevel.HEADING_2 }));
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_2 }));
           break;
         case 'HEADING_3':
-          children.push(new Paragraph({ text, heading: HeadingLevel.HEADING_3 }));
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_3 }));
           break;
         case 'HEADING_4':
-          children.push(new Paragraph({ text, heading: HeadingLevel.HEADING_4 }));
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_4 }));
           break;
         case 'PARAGRAPH':
-          children.push(new Paragraph({ children: [new TextRun(text)] }));
+          children.push(new Paragraph({ children: inlineRuns(text) }));
+          break;
+        case 'LIST':
+          for (const it of parseListMarkdown(text)) {
+            if (it.kind === 'bullet') {
+              children.push(new Paragraph({ children: inlineRuns(it.text), bullet: { level: Math.min(it.level, 8) } }));
+            } else {
+              // Numeradas y casillas: la marca va como texto (no requiere definir numeraciones).
+              children.push(new Paragraph({
+                children: [new TextRun(`${listMarkerText(it)}\t`), ...inlineRuns(it.text)],
+                indent: { left: toTwips(6 + it.level * 6), hanging: toTwips(6) },
+              }));
+            }
+          }
           break;
         case 'CENTERED_PHRASE':
           children.push(new Paragraph({
-            children: [new TextRun(text)],
+            children: inlineRuns(text),
             alignment: AlignmentType.CENTER,
           }));
           break;
         case 'QUOTE':
           children.push(new Paragraph({
-            children: [new TextRun({ text, italics: true })],
+            children: inlineRuns(text, { italics: true }),
             indent: { left: toTwips(10) },
           }));
           break;

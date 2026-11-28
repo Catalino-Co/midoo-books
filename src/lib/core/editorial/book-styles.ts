@@ -11,6 +11,7 @@ export const BOOK_STYLE_ROLE_VALUES = [
   'HEADING_3',
   'HEADING_4',
   'PARAGRAPH',
+  'LIST',
   'QUOTE',
   'CENTERED_PHRASE',
   'TOC_ENTRY',
@@ -101,6 +102,13 @@ export const BOOK_STYLE_ROLE_CATALOG: BookStyleRoleMeta[] = [
     description: 'Texto corrido principal del libro.',
     sampleText: 'Hay historias que comienzan con una mirada, una conversación o un gesto de compasión.',
     blockTypeHint: 'Párrafo',
+  },
+  {
+    role: 'LIST',
+    label: 'Lista',
+    description: 'Elementos de listas con viñetas, numeradas o de casillas. El margen superior e inferior es el de la lista entera.',
+    sampleText: '• Mide antes de optimizar.',
+    blockTypeHint: 'Lista',
   },
   {
     role: 'QUOTE',
@@ -286,6 +294,19 @@ export function buildDefaultBookStyles(
       fontSize: bodySize,
       lineHeight: bodyLineHeight,
       textAlign: 'justify',
+      fontWeight: 400,
+      fontFamily: null,
+      letterSpacing: 0,
+      textTransform: 'none',
+      marginTop: 0,
+      marginBottom: paragraphSpacing,
+      color: null,
+      maxWidth: null,
+    },
+    LIST: {
+      fontSize: bodySize,
+      lineHeight: bodyLineHeight,
+      textAlign: 'left',
       fontWeight: 400,
       fontFamily: null,
       letterSpacing: 0,
@@ -488,6 +509,7 @@ export function resolveBookStyleRoleForBlock(
     case 'HEADING_3': return 'HEADING_3';
     case 'HEADING_4': return 'HEADING_4';
     case 'PARAGRAPH': return 'PARAGRAPH';
+    case 'LIST': return 'LIST';
     case 'QUOTE': return 'QUOTE';
     case 'CENTERED_PHRASE': return 'CENTERED_PHRASE';
     case 'BADGE': return 'BADGE';
