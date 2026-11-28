@@ -31,6 +31,7 @@
 import { ipcMain } from 'electron';
 import { BookRepo, SectionRepo, BlockRepo } from '../../database/repositories/index';
 import { removeBookMediaFolder } from './assets.handlers';
+import { createSafetyBackup } from '../../database/connection';
 import type { CreateBookProjectInput, UpdateBookProjectInput } from '../../../src/lib/core/domain/book';
 import type { CreateSectionInput, UpdateSectionInput } from '../../../src/lib/core/domain/section';
 import type { CreateBlockInput, UpdateBlockInput } from '../../../src/lib/core/domain/block';
@@ -72,9 +73,15 @@ export function registerBooksHandlers(): void {
 
   ipcMain.handle('books:delete', (_event, id: string) =>
     safe(() => {
+      if (!BookRepo.getBookById(id)) return { deleted: false };
+      // Copia de la BD antes de borrar: el libro se puede recuperar desde
+      // «Copias de seguridad», y sus imágenes desde la papelera de medios.
+      const backup = createSafetyBackup('antes-de-borrar');
+      // Con PRAGMA foreign_keys = ON el borrado arrastra secciones, bloques,
+      // maqueta, assets y exportaciones (ON DELETE CASCADE).
       const deleted = BookRepo.deleteBook(id);
       if (deleted) removeBookMediaFolder(id);
-      return { deleted };
+      return { deleted, backup };
     })
   );
 

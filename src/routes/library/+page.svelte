@@ -3,6 +3,11 @@
   import { goto } from '$app/navigation';
   import { listBooks, deleteBook, statusLabel, statusColor, formatDate } from '$lib/services/books.service';
   import type { BookProject } from '$lib/core/domain/index';
+  import BackupsDialog from '$lib/components/app/BackupsDialog.svelte';
+  import { backupsAvailable } from '$lib/services/backups.service';
+
+  let showBackups = $state(false);
+  let canBackup = $state(false);
 
   // ── Estado ────────────────────────────────────────────────────────────────
   let books      = $state<BookProject[]>([]);
@@ -13,6 +18,7 @@
 
   // ── Carga inicial ─────────────────────────────────────────────────────────
   onMount(async () => {
+    canBackup = backupsAvailable();
     await loadBooks();
   });
 
@@ -58,6 +64,10 @@
   }
 </script>
 
+{#if showBackups}
+  <BackupsDialog onClose={() => { showBackups = false; void loadBooks(); }} />
+{/if}
+
 <svelte:head>
   <title>Biblioteca — MIDOO BOOKS</title>
 </svelte:head>
@@ -69,8 +79,8 @@
     <div class="dialog">
       <h3 class="dialog-title">Eliminar libro</h3>
       <p class="dialog-body">
-        ¿Eliminar <strong>"{book?.title}"</strong>? Esta acción no se puede deshacer.
-        Se borrarán también todas las secciones y bloques del libro.
+        ¿Eliminar <strong>"{book?.title}"</strong>? Se borrarán sus secciones, bloques e imágenes.
+        {#if canBackup}Antes se guarda una copia de seguridad: si te equivocas, recupéralo desde «Copias de seguridad».{/if}
       </p>
       <div class="dialog-actions">
         <button class="btn btn--ghost" onclick={cancelDelete}>Cancelar</button>
@@ -90,6 +100,9 @@
       <span class="lib-brand-sub">Biblioteca</span>
     </div>
     <div class="lib-header-actions">
+      {#if canBackup}
+        <button type="button" class="btn btn--ghost" onclick={() => { showBackups = true; }}>Copias de seguridad</button>
+      {/if}
       <a href="/books/new" class="btn btn--primary">
         <svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor">
           <path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>

@@ -26,6 +26,17 @@ import type {
 } from '$lib/core/domain/index';
 
 declare global {
+  interface DbBackupItem {
+    file: string;
+    kind: 'diaria' | 'antes-de-migrar' | 'antes-de-restaurar' | 'antes-de-borrar' | 'manual';
+    createdAt: string;
+    sizeBytes: number;
+    books: number | null;
+    valid: boolean;
+  }
+  interface DbRestoreResult { books: number; safetyBackup: string; recoveredMedia: number; }
+  interface DbSaveStatus { state: 'saved' | 'error'; error?: string; lastSavedAt: string | null; }
+
   interface Window {
     electronAPI?: {
 
@@ -42,6 +53,13 @@ declare global {
         getSetting(key: string):                 Promise<string | null>;
         setSetting(key: string, value: string):  Promise<void>;
         getAllSettings():                         Promise<Record<string, string>>;
+        /** Copias de seguridad de la BD (P0-3). */
+        listBackups():       Promise<DbBackupItem[] | { error: string }>;
+        backupNow():         Promise<{ file: string } | { error: string }>;
+        restoreBackup(file: string): Promise<DbRestoreResult | { error: string }>;
+        openBackupsFolder(): Promise<{ ok: boolean; error?: string } | { error: string }>;
+        getSaveStatus():     Promise<DbSaveStatus>;
+        onSaveStatus(cb: (status: DbSaveStatus) => void): () => void;
       };
 
       // ── Filesystem ────────────────────────────────────────────────────────

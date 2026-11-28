@@ -9,11 +9,36 @@
  *   db:setSetting      → escribir una preferencia de app_settings
  *   db:getAllSettings   → leer todas las preferencias
  *
- * En Fase 2 se añadirán handlers para CRUD completo de libros.
+ * Copias de seguridad y estado de guardado (P0-3):
+ *   db:listBackups      → copias de {userData}/backups con nº de libros y validez
+ *   db:backupNow        → copia manual del estado actual → { file }
+ *   db:restoreBackup    → file → restaura (guarda antes «antes-de-restaurar») → RestoreResult
+ *   db:openBackupsFolder→ abre la carpeta de copias en el Finder / Explorador
+ *   db:getSaveStatus    → { state: 'saved' | 'error', error?, lastSavedAt }
+ *   (evento) db:saveStatus → lo emite main cuando cambia el estado de guardado
  */
 
-import { ipcMain } from 'electron';
-import { getDatabase, persist } from '../../database/connection';
+import { ipcMain, shell } from 'electron';
+import { mkdirSync } from 'fs';
+import {
+  backupsDir,
+  createManualBackup,
+  getDatabase,
+  getSaveStatus,
+  listDatabaseBackups,
+  persist,
+  restoreDatabaseBackup,
+} from '../../database/connection';
+
+async function safeAsync<T>(fn: () => Promise<T> | T): Promise<T | { error: string }> {
+  try {
+    return await fn();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error('[IPC db]', msg);
+    return { error: msg };
+  }
+}
 
 export function registerDbHandlers(): void {
   /**
@@ -78,4 +103,21 @@ export function registerDbHandlers(): void {
     }
     return settings;
   });
+
+  // ── Copias de seguridad ──────────────────────────────────────────────────
+  ipcMain.handle('db:listBackups', () => safeAsync(() => listDatabaseBackups()));
+
+  ipcMain.handle('db:backupNow', () => safeAsync(() => ({ file: createManualBackup() })));
+
+  ipcMain.handle('db:restoreBackup', (_event, file: string) =>
+    safeAsync(() => restoreDatabaseBackup(String(file))),
+  );
+
+  ipcMain.handle('db:openBackupsFolder', () => safeAsync(async () => {
+    mkdirSync(backupsDir(), { recursive: true });
+    const err = await shell.openPath(backupsDir());
+    return { ok: !err, error: err || undefined };
+  }));
+
+  ipcMain.handle('db:getSaveStatus', () => getSaveStatus());
 }

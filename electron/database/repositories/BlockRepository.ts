@@ -14,7 +14,7 @@ import type {
 } from '../../../src/lib/core/domain/block';
 import { rowToDocumentBlock } from '../mappers/block.mapper';
 import { queryResultToObjects } from '../mappers/book.mapper';
-import { getDatabase, persist } from '../connection';
+import { getDatabase, persist, transaction } from '../connection';
 
 function newId(): string { return crypto.randomUUID(); }
 function now(): string   { return new Date().toISOString(); }
@@ -147,11 +147,13 @@ export function deleteBlock(id: string): boolean {
  */
 export function reorderBlocks(sectionId: string, orderedIds: string[]): void {
   const ts = now();
-  orderedIds.forEach((id, index) => {
-    db().run(
-      'UPDATE document_blocks SET order_index = ?, updated_at = ? WHERE id = ? AND section_id = ?',
-      [index, ts, id, sectionId]
-    );
+  transaction(() => {
+    orderedIds.forEach((id, index) => {
+      db().run(
+        'UPDATE document_blocks SET order_index = ?, updated_at = ? WHERE id = ? AND section_id = ?',
+        [index, ts, id, sectionId]
+      );
+    });
   });
   persist();
 }

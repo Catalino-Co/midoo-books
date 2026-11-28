@@ -43,7 +43,8 @@ en la carpeta de datos de usuario (`app.getPath('userData')`):
 | Linux | `~/.config/midoo-books/` |
 
 Copia `midoo-books.db` y la carpeta `books/` (imágenes por libro) de la carpeta de origen a
-la de destino **con la app cerrada**. Las rutas de imágenes se guardan relativas
+la de destino **con la app cerrada**. En la misma carpeta están `backups/` (copias automáticas
+de la BD, ver Biblioteca → «Copias de seguridad») y `trash/` (imágenes de libros borrados, 30 días). Las rutas de imágenes se guardan relativas
 (`media/archivo.jpg`), así que funcionan sin cambios en el otro sistema.
 
 > **Nota sobre sql.js**: el proyecto usa `sql.js` (SQLite en WASM puro) en lugar de

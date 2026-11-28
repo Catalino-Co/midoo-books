@@ -15,9 +15,18 @@
  *   - Lógica de negocio → src/lib/core/
  */
 
-import { app, BrowserWindow, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, protocol, shell } from 'electron';
 import { join } from 'path';
-import { openDatabase, closeDatabase } from '../database/connection';
+import {
+  closeDatabase,
+  DatabaseOpenError,
+  databaseFilePath,
+  onSaveStatus,
+  openDatabase,
+  recoverMissingMediaAfterRecovery,
+  replaceDamagedDatabaseWithLatestBackup,
+  userDataDir,
+} from '../database/connection';
 import { registerAllHandlers } from '../ipc/index';
 import { registerMidooMediaProtocol } from './register-media-protocol';
 import { APP_SCHEME_PRIVILEGES, registerAppProtocol } from './app-protocol';
@@ -113,13 +122,16 @@ app.whenReady().then(async () => {
   console.log(`[Main] MIDOO Books v${app.getVersion()} iniciando...`);
   console.log(`[Main] Electron ${process.versions.electron}, Node.js ${process.versions.node}`);
 
-  // 1. Inicializar la BD antes de cualquier otra cosa
-  try {
-    await openDatabase();
-  } catch (err) {
-    console.error('[Main] Error al inicializar la base de datos:', err);
-    // No cerramos la app — la UI puede funcionar sin BD en modo degradado
+  // 1. Inicializar la BD antes de cualquier otra cosa. Si no abre, se ofrece
+  //    recuperarla; la app nunca arranca sin BD («modo degradado»).
+  if (!(await openDatabaseOrRecover())) {
+    app.exit(1);
+    return;
   }
+  // Avisar a la UI si una escritura en disco falla (y cuando se recupera).
+  onSaveStatus(status => {
+    for (const w of BrowserWindow.getAllWindows()) w.webContents.send('db:saveStatus', status);
+  });
 
   // 2. Registrar todos los handlers IPC
   registerAllHandlers();
@@ -150,7 +162,104 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Persistir la BD antes de cerrar
-app.on('before-quit', () => {
-  closeDatabase();
+// Guardar la BD antes de cerrar. Si no se puede escribir, se pregunta antes de
+// salir para no perder cambios en silencio.
+let quitConfirmed = false;
+app.on('before-quit', (event) => {
+  if (quitConfirmed) return;
+  if (closeDatabase()) return;
+  event.preventDefault();
+  const choice = dialog.showMessageBoxSync({
+    type: 'error',
+    title: 'MIDOO Books',
+    message: 'No se pudieron guardar los últimos cambios en disco.',
+    detail: `Comprueba que hay espacio libre y que la carpeta de datos no es de solo lectura:\n${userDataDir()}`,
+    buttons: ['Reintentar', 'Salir sin guardar'],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (choice === 1) quitConfirmed = true;
+  app.quit();
 });
+
+// ─── Apertura de la BD con recuperación ─────────────────────────────────────
+
+/**
+ * Abre la BD. Si falla, explica el problema y ofrece las salidas posibles:
+ * restaurar la copia válida más reciente (BD dañada), abrir la carpeta de datos
+ * o salir. Devuelve true si la BD quedó abierta.
+ */
+async function openDatabaseOrRecover(): Promise<boolean> {
+  for (;;) {
+    try {
+      await openDatabase();
+      return true;
+    } catch (err) {
+      console.error('[Main] Error al abrir la base de datos:', err);
+      const e = err instanceof DatabaseOpenError
+        ? err
+        : new DatabaseOpenError('io', 'No se pudo abrir la base de datos.', String(err));
+
+      const canRestore = e.kind === 'corrupt';
+      const canRetry = e.kind === 'io';
+      const buttons = [
+        ...(canRestore ? ['Restaurar la copia más reciente'] : []),
+        ...(canRetry ? ['Reintentar'] : []),
+        'Abrir carpeta de datos',
+        'Salir',
+      ];
+      const extra = e.kind === 'migration'
+        ? 'Hay una copia de seguridad previa en la carpeta «backups». Envía este mensaje al soporte.'
+        : e.kind === 'newer-schema'
+          ? 'Actualiza MIDOO Books a la última versión para abrir tus libros.'
+          : e.kind === 'corrupt'
+            ? 'El archivo dañado se conservará con otro nombre por si hace falta analizarlo.'
+            : '';
+      const choice = dialog.showMessageBoxSync({
+        type: 'error',
+        title: 'MIDOO Books',
+        message: e.message,
+        detail: [extra, e.detail ? `Detalle: ${e.detail}` : '', `Archivo: ${databaseFilePath()}`]
+          .filter(Boolean).join('\n\n'),
+        buttons,
+        defaultId: 0,
+        cancelId: buttons.length - 1,
+      });
+      const label = buttons[choice];
+      if (label === 'Salir') return false;
+      if (label === 'Abrir carpeta de datos') {
+        await shell.openPath(userDataDir());
+        continue;
+      }
+      if (label === 'Restaurar la copia más reciente') {
+        const used = await replaceDamagedDatabaseWithLatestBackup();
+        if (!used) {
+          dialog.showMessageBoxSync({
+            type: 'warning',
+            title: 'MIDOO Books',
+            message: 'No hay ninguna copia de seguridad válida.',
+            detail: `Puedes buscar una copia en ${userDataDir()} o contactar con soporte.`,
+            buttons: ['Aceptar'],
+          });
+          continue;
+        }
+        try {
+          await openDatabase();
+          const media = recoverMissingMediaAfterRecovery();
+          dialog.showMessageBoxSync({
+            type: 'info',
+            title: 'MIDOO Books',
+            message: 'Se restauró la copia de seguridad.',
+            detail: `Copia usada: ${used}.${media ? ` Se recuperaron ${media} imágenes de la papelera.` : ''}\n\nSi no es la que esperabas, elige otra en Biblioteca → «Copias de seguridad».`,
+            buttons: ['Continuar'],
+          });
+          return true;
+        } catch (err2) {
+          console.error('[Main] La copia restaurada tampoco abre:', err2);
+          continue;
+        }
+      }
+      // Reintentar: vuelve al bucle.
+    }
+  }
+}

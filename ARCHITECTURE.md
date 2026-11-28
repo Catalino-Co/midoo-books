@@ -129,7 +129,8 @@ midoo-books/
 │   │       ├── layout.handlers.ts
 │   │       └── exports.handlers.ts
 │   ├── database/
-│   │   ├── connection.ts        Inicialización sql.js + persist()
+│   │   ├── connection.ts        Apertura segura, persist()/flush, copias y restauración
+│   │   ├── db-files.ts          Escritura atómica, copias rotativas, inspección
 │   │   ├── migrations.ts        Esquema versionado (v1–v11+)
 │   │   ├── repositories/        BookRepo, SectionRepo, BlockRepo,
 │   │   │                        AssetRepo, LayoutRepo, ExportRepo
@@ -254,6 +255,19 @@ BookProject
 | `assets` | Imágenes importadas con ruta de almacenamiento |
 | `layout_settings` | Geometría, tipografía, estilos JSON, configuración editorial |
 | `export_jobs` | Historial de exportaciones con estado y ruta de salida |
+
+### Integridad de datos (`connection.ts`, `db-files.ts`, `media-trash.ts`)
+
+sql.js trabaja en memoria y vuelca la BD entera a `{userData}/midoo-books.db`. Garantías:
+
+- **Escritura atómica**: temporal en la misma carpeta + `fsync` + `rename` (con reintentos si Windows tiene el archivo bloqueado). Un cierre brusco deja el archivo anterior intacto; los temporales huérfanos se borran al arrancar.
+- **Escrituras agrupadas**: `persist()` marca cambios y escribe a los ~250 ms; `flushDatabase()` escribe ya. Si falla se reintenta cada 2 s y la UI muestra un aviso (`db:saveStatus`). Al salir, si no se puede guardar, se pregunta antes de cerrar.
+- **Claves foráneas activas** (`PRAGMA foreign_keys = ON`): borrar un libro borra en cascada secciones, bloques, maqueta, assets y exportaciones. `Database.export()` de sql.js cierra y reabre la BD y los PRAGMA vuelven a su valor por defecto: se reactivan tras cada export.
+- **Migraciones**: cada una en su transacción, con las claves desactivadas (varias recrean tablas y un `DROP` con claves activas borraría los hijos). Antes de migrar se copia el archivo. v15 limpió las filas huérfanas de borrados anteriores.
+- **Apertura segura**: `quick_check` y comprobación de que es una BD de MIDOO y no de una versión más nueva. Si falla, `main/index.ts` explica el problema y ofrece restaurar la copia válida más reciente (el archivo dañado se conserva como `midoo-books.db.danada-<fecha>`), abrir la carpeta o salir. No hay «modo degradado».
+- **Copias en `{userData}/backups`**: `diaria-AAAA-MM-DD.db` (7), `antes-de-migrar-vN-…` (3), `antes-de-borrar-…` antes de eliminar un libro (5), `antes-de-restaurar-…` (3) y `manual-…` (10). Restaurar valida la copia y guarda antes el estado actual. UI: Biblioteca → «Copias de seguridad».
+- **Papelera de medios** (`{userData}/trash`, 30 días): al borrar un libro o una imagen los archivos se mueven allí; tras restaurar una copia se recuperan los que falten.
+- Varias escrituras relacionadas van en `transaction()` (crear libro + maqueta, reordenar).
 
 ---
 

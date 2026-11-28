@@ -71,3 +71,21 @@ En el inspector del bloque → **Flujo de página → Anclar al pie de la págin
 ## Portada y contraportada con texto
 
 En una sección **Portada** o **Contraportada**, el primer bloque Imagen se convierte en el fondo de la hoja (a sangre) y los títulos y párrafos de la sección se componen encima. Si la ilustración es oscura, marca **Texto claro** en el inspector de la sección.
+
+---
+
+## Copias de seguridad
+
+MIDOO guarda solo una copia de tus libros:
+
+- cada día que abres la app (se conservan las de los últimos 7 días de uso);
+- antes de actualizarse a una versión nueva;
+- antes de eliminar un libro.
+
+En **Biblioteca → Copias de seguridad** puedes verlas, crear una en el momento («Crear copia ahora»), abrir la carpeta o **restaurar** una. Restaurar sustituye todos los libros por los de la copia; antes se guarda una copia del estado actual, así que también se puede deshacer.
+
+Las imágenes de un libro eliminado se guardan 30 días: si restauras una copia que lo incluye, vuelven solas.
+
+Si la base de datos se daña (por ejemplo, tras un apagón), al abrir la app verás un aviso con la opción **Restaurar la copia más reciente**. El archivo dañado no se borra.
+
+Si aparece abajo el aviso **«No se pudieron guardar los últimos cambios en disco»**, no cierres la app: MIDOO lo reintenta cada pocos segundos. Suele deberse a falta de espacio o a una carpeta sin permisos de escritura.

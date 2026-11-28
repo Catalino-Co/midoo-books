@@ -24,6 +24,13 @@
  *   v12 — assets: font_family, font_weight, font_style (fuentes propias)
  *   v13 — layout_settings.hyphenate (guionización)
  *   v14 — layout_settings.page_background_json (fondo de página)
+ *   v15 — limpieza de filas huérfanas; desde aquí PRAGMA foreign_keys = ON
+ *
+ * Cada migración se ejecuta en su propia transacción: si falla, la BD queda como
+ * estaba (y connection.ts guarda una copia antes de migrar). Las migraciones se
+ * ejecutan con las claves foráneas DESACTIVADAS, porque varias recrean tablas
+ * (CREATE nueva → copiar → DROP vieja → RENAME) y con las claves activas el DROP
+ * borraría en cascada los hijos.
  */
 
 import type { Database } from 'sql.js';
@@ -816,12 +823,66 @@ const migrations: Migration[] = [
     },
   },
 
+  // ── v15: integridad — limpiar filas huérfanas antes de activar las claves foráneas ──
+  // Hasta ahora PRAGMA foreign_keys estaba desactivado, así que borrar un libro dejaba
+  // sus secciones, bloques, maqueta y assets en la BD. Con las claves activas (a partir
+  // de esta versión) el borrado en cascada lo hace SQLite.
+  {
+    version: 15,
+    name: 'integrity_cleanup_orphans',
+    up: (db) => {
+      const count = (sql: string) => Number(db.exec(sql)[0]?.values[0]?.[0] ?? 0);
+      const before = {
+        sections: count('SELECT COUNT(*) FROM document_sections WHERE book_id NOT IN (SELECT id FROM book_projects)'),
+        layouts:  count('SELECT COUNT(*) FROM layout_settings WHERE book_id NOT IN (SELECT id FROM book_projects)'),
+        assets:   count('SELECT COUNT(*) FROM assets WHERE book_id NOT IN (SELECT id FROM book_projects)'),
+      };
+      db.run('DELETE FROM document_sections WHERE book_id NOT IN (SELECT id FROM book_projects)');
+      const blocks = count('SELECT COUNT(*) FROM document_blocks WHERE section_id NOT IN (SELECT id FROM document_sections)');
+      db.run('DELETE FROM document_blocks   WHERE section_id NOT IN (SELECT id FROM document_sections)');
+      db.run('DELETE FROM layout_settings   WHERE book_id NOT IN (SELECT id FROM book_projects)');
+      db.run('DELETE FROM assets            WHERE book_id NOT IN (SELECT id FROM book_projects)');
+      db.run('DELETE FROM snapshots         WHERE book_id NOT IN (SELECT id FROM book_projects)');
+      db.run('DELETE FROM export_jobs       WHERE book_id NOT IN (SELECT id FROM book_projects)');
+      db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('schemaVersion', '15')`);
+      console.log(
+        `[DB] v15: huérfanos eliminados — secciones ${before.sections}, bloques ${blocks}, `
+        + `maquetas ${before.layouts}, assets ${before.assets}.`,
+      );
+    },
+  },
+
 ];
 
+/** Versiones de migración que faltan por aplicar en esta BD. */
+export function pendingMigrationVersions(db: Database): number[] {
+  let applied = new Set<number>();
+  try {
+    const r = db.exec('SELECT version FROM schema_migrations');
+    applied = new Set((r[0]?.values ?? []).map(v => Number(v[0])));
+  } catch {
+    /* BD nueva: no hay tabla aún */
+  }
+  return migrations.map(m => m.version).filter(v => !applied.has(v));
+}
+
+/** Última versión de esquema que conoce esta versión de la app. */
+export const LATEST_SCHEMA_VERSION = migrations[migrations.length - 1].version;
+
+export class MigrationError extends Error {
+  constructor(readonly version: number, readonly migrationName: string, readonly cause: unknown) {
+    super(`La migración v${version} (${migrationName}) falló: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = 'MigrationError';
+  }
+}
+
 /**
- * Aplica todas las migraciones pendientes sobre la instancia de base de datos.
+ * Aplica todas las migraciones pendientes, cada una en su transacción.
+ * El llamador debe tener PRAGMA foreign_keys = OFF (ver cabecera).
+ * Si una falla se revierte esa migración y se lanza MigrationError: las anteriores
+ * ya confirmadas se quedan (son pasos completos y válidos).
  */
-export function runMigrations(db: Database): void {
+export function runMigrations(db: Database): number[] {
   // Tabla de tracking (siempre se crea primero)
   db.run(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -831,23 +892,27 @@ export function runMigrations(db: Database): void {
     )
   `);
 
+  const pending = new Set(pendingMigrationVersions(db));
+  const applied: number[] = [];
   for (const migration of migrations) {
-    const result = db.exec(
-      'SELECT version FROM schema_migrations WHERE version = ?',
-      [migration.version]
-    );
-    const alreadyApplied = result.length > 0 && result[0].values.length > 0;
-
-    if (!alreadyApplied) {
-      console.log(`[DB] Aplicando migración v${migration.version}: ${migration.name}`);
+    if (!pending.has(migration.version)) continue;
+    console.log(`[DB] Aplicando migración v${migration.version}: ${migration.name}`);
+    db.run('BEGIN');
+    try {
       migration.up(db);
       db.run(
         'INSERT INTO schema_migrations (version, name) VALUES (?, ?)',
         [migration.version, migration.name]
       );
-      console.log(`[DB] ✓ Migración v${migration.version} completada.`);
+      db.run('COMMIT');
+    } catch (err) {
+      try { db.run('ROLLBACK'); } catch { /* la transacción ya se cerró */ }
+      throw new MigrationError(migration.version, migration.name, err);
     }
+    applied.push(migration.version);
+    console.log(`[DB] ✓ Migración v${migration.version} completada.`);
   }
 
   console.log('[DB] Todas las migraciones al día.');
+  return applied;
 }

@@ -104,7 +104,7 @@ La base de datos y las imágenes de cada libro viven fuera del repositorio, en l
 | Windows | `%APPDATA%\midoo-books\` |
 | Linux | `~/.config/midoo-books/` |
 
-Las migraciones se aplican solas al abrir la app.
+Las migraciones se aplican solas al abrir la app, con una copia previa. Las copias de seguridad automáticas están en `backups/` y se gestionan desde Biblioteca → «Copias de seguridad».
 
 ## Documentación
 

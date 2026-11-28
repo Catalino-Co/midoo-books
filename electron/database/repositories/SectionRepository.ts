@@ -16,7 +16,7 @@ import type {
 import { asSectionId } from '../../../src/lib/core/domain/section';
 import { getSectionCreationDefaults } from '../../../src/lib/core/editorial/section-type-catalog';
 import { rowToDocumentSection, queryResultToObjects } from '../mappers/section.mapper';
-import { getDatabase, persist } from '../connection';
+import { getDatabase, persist, transaction } from '../connection';
 
 function newId(): string { return crypto.randomUUID(); }
 function now(): string   { return new Date().toISOString(); }
@@ -150,11 +150,13 @@ export function deleteSection(id: string): boolean {
  */
 export function reorderSections(bookId: string, orderedIds: string[]): void {
   const ts = now();
-  orderedIds.forEach((id, index) => {
-    db().run(
-      'UPDATE document_sections SET order_index = ?, updated_at = ? WHERE id = ? AND book_id = ?',
-      [index, ts, id, bookId]
-    );
+  transaction(() => {
+    orderedIds.forEach((id, index) => {
+      db().run(
+        'UPDATE document_sections SET order_index = ?, updated_at = ? WHERE id = ? AND book_id = ?',
+        [index, ts, id, bookId]
+      );
+    });
   });
   persist();
 }

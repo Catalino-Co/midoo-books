@@ -27,6 +27,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getSetting:     (key)           => ipcRenderer.invoke('db:getSetting', key),
     setSetting:     (key, value)    => ipcRenderer.invoke('db:setSetting', key, value),
     getAllSettings:  ()              => ipcRenderer.invoke('db:getAllSettings'),
+    listBackups:     ()              => ipcRenderer.invoke('db:listBackups'),
+    backupNow:       ()              => ipcRenderer.invoke('db:backupNow'),
+    restoreBackup:   (file: string)  => ipcRenderer.invoke('db:restoreBackup', file),
+    openBackupsFolder: ()            => ipcRenderer.invoke('db:openBackupsFolder'),
+    getSaveStatus:   ()              => ipcRenderer.invoke('db:getSaveStatus'),
+    /** Suscripción al estado de guardado en disco. Devuelve la función para anularla. */
+    onSaveStatus:    (cb: (status: unknown) => void) => {
+      const handler = (_e: unknown, status: unknown) => cb(status);
+      ipcRenderer.on('db:saveStatus', handler);
+      return () => ipcRenderer.removeListener('db:saveStatus', handler);
+    },
   },
 
   // ── Sistema de archivos ───────────────────────────────────────────────────

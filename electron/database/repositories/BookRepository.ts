@@ -19,7 +19,7 @@ import type {
 } from '../../../src/lib/core/domain/book';
 import { asBookProjectId } from '../../../src/lib/core/domain/book';
 import { rowToBookProject, queryResultToObjects } from '../mappers/book.mapper';
-import { getDatabase, persist } from '../connection';
+import { getDatabase, persist, transaction } from '../connection';
 
 // ─── Helpers internos ─────────────────────────────────────────────────────────
 
@@ -52,32 +52,35 @@ export function createBook(input: CreateBookProjectInput): BookProject {
   const id = newId();
   const ts = now();
 
-  db().run(
-    `INSERT INTO book_projects
-       (id, title, subtitle, author_name, description, language_code,
-        status, cover_asset_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      id,
-      input.title,
-      input.subtitle     ?? '',
-      input.authorName   ?? '',
-      input.description  ?? '',
-      input.languageCode ?? 'es',
-      input.status       ?? 'draft',
-      input.coverAssetId ?? null,
-      ts,
-      ts,
-    ]
-  );
+  // Libro + su maqueta: o se crean los dos o ninguno.
+  transaction(() => {
+    db().run(
+      `INSERT INTO book_projects
+         (id, title, subtitle, author_name, description, language_code,
+          status, cover_asset_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        input.title,
+        input.subtitle     ?? '',
+        input.authorName   ?? '',
+        input.description  ?? '',
+        input.languageCode ?? 'es',
+        input.status       ?? 'draft',
+        input.coverAssetId ?? null,
+        ts,
+        ts,
+      ]
+    );
 
-  // Crear LayoutSettings por defecto para el libro
-  const layoutId = newId();
-  db().run(
-    `INSERT INTO layout_settings (id, book_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?)`,
-    [layoutId, id, ts, ts]
-  );
+    // Crear LayoutSettings por defecto para el libro
+    const layoutId = newId();
+    db().run(
+      `INSERT INTO layout_settings (id, book_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?)`,
+      [layoutId, id, ts, ts]
+    );
+  });
 
   persist();
 

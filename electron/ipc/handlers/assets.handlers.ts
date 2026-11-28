@@ -3,11 +3,11 @@
  */
 
 import { ipcMain, dialog } from 'electron';
-import { existsSync, unlinkSync, rmSync } from 'fs';
-import { join } from 'path';
 import * as AssetRepo from '../../database/repositories/AssetRepository';
 import { importAssetFromPath } from '../../services/asset-import';
-import { resolveBookStoragePath, getBooksRootDir } from '../../lib/book-media-paths';
+import { getBooksRootDir } from '../../lib/book-media-paths';
+import { moveAssetFileToTrash, moveBookFolderToTrash } from '../../lib/media-trash';
+import { trashDir } from '../../database/connection';
 import type { UpdateAssetInput } from '../../../src/lib/core/domain/asset';
 
 function safe<T>(fn: () => T): T | { error: string } {
@@ -37,12 +37,13 @@ export function registerAssetHandlers(): void {
     safe(() => {
       const a = AssetRepo.getAssetById(id);
       if (!a) return { deleted: false };
-      const abs = resolveBookStoragePath(a.bookId, a.storagePath);
       AssetRepo.deleteAsset(id);
+      // El archivo va a la papelera de medios (30 días): si el usuario restaura una
+      // copia de la BD, la imagen se puede recuperar.
       try {
-        if (existsSync(abs)) unlinkSync(abs);
-      } catch {
-        /* archivo ya ausente */
+        moveAssetFileToTrash(getBooksRootDir(), trashDir(), a.bookId, a.storagePath);
+      } catch (e) {
+        console.warn('[IPC assets] No se pudo mover a la papelera', a.storagePath, e);
       }
       return { deleted: true };
     }),
@@ -94,12 +95,11 @@ export function registerAssetHandlers(): void {
 }
 
 /**
- * Elimina la carpeta local del libro (medio) tras borrar el proyecto en BD.
+ * Tras borrar el libro en la BD, su carpeta de medios va a la papelera (30 días).
  */
 export function removeBookMediaFolder(bookId: string): void {
   try {
-    const dir = join(getBooksRootDir(), bookId);
-    if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
+    moveBookFolderToTrash(getBooksRootDir(), trashDir(), bookId);
   } catch (e) {
     console.warn('[IPC] removeBookMediaFolder', bookId, e);
   }
