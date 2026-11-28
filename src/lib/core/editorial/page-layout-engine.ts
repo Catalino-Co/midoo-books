@@ -47,6 +47,7 @@ import {
   resolveTocConfig,
 } from './toc-generation';
 import type { TocConfig, TocEntry } from './toc-model';
+import { tocChunkHtml, tocRowHtml, TOC_ROW_GAP_PX, TOC_TITLE_GAP_PX } from './toc-html';
 import { computeLayoutEngineMetrics } from './document-layout-metrics';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
@@ -1016,6 +1017,12 @@ class Paginator {
       return;
     }
 
+    // Con medidor real: alto exacto de cada fila (una entrada puede ocupar dos líneas).
+    if (this.textMeasurement?.measureHtml) {
+      this.placeTocMeasured(section, tocEntries, tocConfig, showTitleInChunk);
+      return;
+    }
+
     while (index < tocEntries.length) {
       if (this.availableForPlacement() < tocEntryUnits * 2 && this.used > 0) {
         this.startNewContentPage('Continuación de TOC');
@@ -1048,6 +1055,54 @@ class Paginator {
 
       index += chunk.length;
       showTitleInChunk = false;
+    }
+  }
+
+  /** Índice con alturas medidas (mismo HTML que pinta BookPage: toc-html.ts). */
+  private placeTocMeasured(
+    section: DocumentSection,
+    tocEntries: TocEntry[],
+    tocConfig: TocConfig,
+    showTitleFirst: boolean,
+  ): void {
+    const measure = (html: string) => this.textMeasurement!.measureHtml!(html);
+    const titleUnits = measure(tocChunkHtml([], { ...tocConfig, showTitle: true }, this.bookStyles));
+    // Fila medida con un número de página de ancho típico si aún no se conoce.
+    const rowUnits = tocEntries.map(e => measure(
+      tocRowHtml({ ...e, pageNumberVisible: e.pageNumberVisible ?? '000' }, this.bookStyles, tocConfig.showDotLeaders),
+    ));
+    let index = 0;
+    let showTitle = showTitleFirst;
+    while (index < tocEntries.length) {
+      const avail = this.availableForPlacement();
+      let height = showTitle ? titleUnits + TOC_TITLE_GAP_PX : 0;
+      let count = 0;
+      while (index + count < tocEntries.length) {
+        const add = rowUnits[index + count] + (count > 0 ? TOC_ROW_GAP_PX : 0);
+        if (height + add > avail) break;
+        height += add;
+        count++;
+      }
+      if (count === 0) {
+        if (this.used > 0) {
+          this.startNewContentPage('Continuación de TOC');
+          continue;
+        }
+        // Ni una fila cabe en una página vacía: se coloca igual para no entrar en bucle.
+        count = 1;
+        height += rowUnits[index];
+      }
+      const chunk = tocEntries.slice(index, index + count);
+      this.placePlacement(section, {
+        block: null,
+        estimatedUnits: height,
+        tocEntries: chunk,
+        tocConfig: { ...tocConfig, showTitle },
+        syntheticType: 'TOC',
+      }, height);
+      index += count;
+      showTitle = false;
+      if (index < tocEntries.length) this.startNewContentPage('Continuación de TOC');
     }
   }
 
@@ -1310,23 +1365,30 @@ export function buildPaginatedLayout(
   const tocConfig = resolveTocConfig(snapshot.layoutSettings.tocConfigJson);
   const engineMetrics = options.engineMetrics ?? computeLayoutEngineMetrics(snapshot.layoutSettings);
 
-  let tocEntries: TocEntry[] = [];
+  // El índice necesita los números de página y los números dependen del alto del
+  // índice: se pagina hasta que las entradas no cambian. La primera pasada ya reserva
+  // el índice con todas sus entradas (sin número), así suele bastar con dos pasadas.
+  let tocEntries: TocEntry[] = buildTocEntries({ sections, pages: [] });
   let pages: RenderedPage[] = [];
-  let lastSignature = '';
+  let lastSignature = tocEntriesSignature(tocEntries);
+  let converged = false;
 
   for (let pass = 0; pass < 4; pass++) {
     pages = paginateBookPass(snapshot, sections, tocEntries, tocConfig, engineMetrics, options.textMeasurement ?? null);
     const nextEntries = buildTocEntries({ sections, pages });
     const signature = tocEntriesSignature(nextEntries);
+    tocEntries = nextEntries;
     if (signature === lastSignature) {
-      tocEntries = nextEntries;
+      // Las páginas de esta pasada ya se compusieron con estas mismas entradas.
+      converged = true;
       break;
     }
-    tocEntries = nextEntries;
     lastSignature = signature;
   }
 
-  pages = paginateBookPass(snapshot, sections, tocEntries, tocConfig, engineMetrics, options.textMeasurement ?? null);
+  if (!converged) {
+    pages = paginateBookPass(snapshot, sections, tocEntries, tocConfig, engineMetrics, options.textMeasurement ?? null);
+  }
 
   return {
     bookId: snapshot.bookId,

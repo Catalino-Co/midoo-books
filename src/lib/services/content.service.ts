@@ -158,20 +158,18 @@ export async function duplicateSection(bookId: string, sectionId: string): Promi
     settingsJson:      source.settingsJson,
   });
 
-  for (const b of blocks) {
-    await createBlock({
-      sectionId:        created.id,
-      blockType:        b.blockType,
-      contentText:      b.contentText,
-      contentJson:      b.contentJson,
-      styleVariant:     b.styleVariant,
-      includeInToc:     b.includeInToc,
-      keepTogether:     b.keepTogether,
-      pageBreakBefore:  b.pageBreakBefore,
-      pageBreakAfter:   b.pageBreakAfter,
-      metadataJson:     b.metadataJson,
-    });
-  }
+  await createBlocks(blocks.map(b => ({
+    sectionId:        created.id,
+    blockType:        b.blockType,
+    contentText:      b.contentText,
+    contentJson:      b.contentJson,
+    styleVariant:     b.styleVariant,
+    includeInToc:     b.includeInToc,
+    keepTogether:     b.keepTogether,
+    pageBreakBefore:  b.pageBreakBefore,
+    pageBreakAfter:   b.pageBreakAfter,
+    metadataJson:     b.metadataJson,
+  })));
 
   return created;
 }
@@ -233,6 +231,11 @@ export async function createBlock(input: CreateBlockInput): Promise<DocumentBloc
   return getPlatformAdapter().createBlock(input);
 }
 
+/** Crea varios bloques en orden con un solo viaje a la persistencia. */
+export async function createBlocks(inputs: CreateBlockInput[]): Promise<DocumentBlock[]> {
+  return getPlatformAdapter().createBlocks(inputs);
+}
+
 export async function updateBlock(
   id: string,
   input: UpdateBlockInput,
@@ -282,13 +285,11 @@ export async function importMarkdownBook(
       includeInToc:     defaults.includeInToc,
       startOnRightPage: defaults.startOnRightPage,
     });
-    for (const b of d.blockDrafts) {
-      await createBlock({
-        sectionId:   section.id,
-        blockType:   b.blockType,
-        contentText: b.contentText,
-      });
-    }
+    await createBlocks(d.blockDrafts.map(b => ({
+      sectionId:   section.id,
+      blockType:   b.blockType,
+      contentText: b.contentText,
+    })));
   }
 
   return listSections(bookId);
@@ -321,13 +322,11 @@ export async function importMarkdownBlocksToSection(
     }
   }
 
-  for (const d of drafts) {
-    await createBlock({
-      sectionId,
-      blockType:   d.blockType,
-      contentText: d.contentText,
-    });
-  }
+  await createBlocks(drafts.map(d => ({
+    sectionId,
+    blockType:   d.blockType,
+    contentText: d.contentText,
+  })));
 
   return listBlocks(sectionId);
 }

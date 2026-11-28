@@ -243,6 +243,9 @@ export class WebAdapter implements IPlatformAdapter {
   createBlock(_input: CreateBlockInput): Promise<DocumentBlock> {
     return Promise.reject(new Error('WebAdapter: blocks no implementado en modo web (Fase 2).'));
   }
+  createBlocks(_inputs: CreateBlockInput[]): Promise<DocumentBlock[]> {
+    return Promise.reject(new Error('WebAdapter: blocks no implementado en modo web (Fase 2).'));
+  }
   listBlocksBySection(_sectionId: string): Promise<DocumentBlock[]> {
     return Promise.resolve([]);
   }

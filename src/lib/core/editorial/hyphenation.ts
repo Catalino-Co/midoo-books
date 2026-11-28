@@ -43,3 +43,35 @@ export function hyphenateBlock(block: DocumentBlock): DocumentBlock {
 export function materializeTrailingSoftHyphen(fragment: string): string {
   return fragment.endsWith(SOFT_HYPHEN) ? `${fragment.slice(0, -1)}-` : fragment;
 }
+
+/** ¿Se puede partir el texto justo antes del índice `cut`? (tras espacio, guion blando o guion). */
+export function isValidBreakAt(text: string, cut: number): boolean {
+  if (cut <= 0 || cut >= text.length) return true;
+  const prev = text[cut - 1]!;
+  const next = text[cut]!;
+  return /\s/u.test(prev) || /\s/u.test(next) || prev === SOFT_HYPHEN || prev === '-' || prev === '—' || prev === '–';
+}
+
+/**
+ * Posiciones de corte válidas alrededor de `cut`, en orden de preferencia.
+ *
+ * El índice de inicio de línea que da el DOM puede caer un carácter después del guion
+ * blando donde el navegador partió la palabra (p. ej. «presentac|ión» en vez de
+ * «presenta-|ción»). Cortar ahí deja media palabra sin guion. Se prueban los cortes
+ * válidos más cercanos: primero el más próximo (a igual distancia, hacia atrás, que
+ * nunca alarga el renglón) y después el otro.
+ */
+export function breakCutCandidates(text: string, cut: number, lookAhead = 3): number[] {
+  if (isValidBreakAt(text, cut)) return [cut];
+  let forward: number | null = null;
+  for (let j = cut + 1; j <= Math.min(text.length, cut + lookAhead); j++) {
+    if (/\s/u.test(text[j - 1]!)) break;
+    if (isValidBreakAt(text, j)) { forward = j; break; }
+  }
+  let backward: number | null = null;
+  for (let j = cut - 1; j > 0; j--) {
+    if (isValidBreakAt(text, j)) { backward = j; break; }
+  }
+  const out = [backward, forward].filter((j): j is number => j !== null);
+  return out.sort((a, b) => Math.abs(a - cut) - Math.abs(b - cut) || a - b);
+}

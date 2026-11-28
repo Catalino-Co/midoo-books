@@ -70,6 +70,27 @@ export function createBlock(input: CreateBlockInput): DocumentBlock {
 }
 
 /**
+ * Crea varios bloques en una sola transacción (importaciones, plantillas, duplicar).
+ * Un único viaje por IPC y una única escritura del archivo de la BD.
+ * Si uno falla, no se crea ninguno.
+ */
+export function createBlocks(inputs: CreateBlockInput[]): DocumentBlock[] {
+  if (inputs.length === 0) return [];
+  return transaction(() => inputs.map(input => createBlock(input)));
+}
+
+/** Número de bloques de un libro (para dimensionar tiempos de exportación). */
+export function countBlocksByBook(bookId: string): number {
+  const result = db().exec(
+    `SELECT COUNT(*) FROM document_blocks b
+       JOIN document_sections s ON s.id = b.section_id
+      WHERE s.book_id = ?`,
+    [bookId]
+  );
+  return Number(result[0]?.values[0]?.[0] ?? 0);
+}
+
+/**
  * Obtiene todos los bloques de una sección, ordenados por orderIndex.
  */
 export function listBlocksBySection(sectionId: string): DocumentBlock[] {

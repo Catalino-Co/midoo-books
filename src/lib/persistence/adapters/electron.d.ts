@@ -100,6 +100,7 @@ declare global {
       // ── DocumentBlock CRUD ────────────────────────────────────────────────
       blocks: {
         create(input: CreateBlockInput):                          Promise<DocumentBlock | { error: string }>;
+        createMany(inputs: CreateBlockInput[]):                   Promise<DocumentBlock[] | { error: string }>;
         listBySection(sectionId: string):                         Promise<DocumentBlock[] | { error: string }>;
         getById(id: string):                                      Promise<DocumentBlock | null | { error: string }>;
         update(id: string, input: UpdateBlockInput):              Promise<DocumentBlock | null | { error: string }>;

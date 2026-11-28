@@ -4,7 +4,7 @@
  */
 
 import { updateLayoutSettings } from './layout.service';
-import { createBlock, createSection, listSections } from './content.service';
+import { createBlocks, createSection, listSections } from './content.service';
 import {
   getBookTemplate,
   type BookTemplateId,
@@ -39,17 +39,14 @@ export async function applyBookTemplate(
       startOnRightPage: s.startOnRightPage,
       settingsJson: s.settingsJson ?? null,
     });
-    let bi = 0;
-    for (const b of s.blocks) {
-      await createBlock({
-        sectionId: section.id,
-        blockType: b.blockType,
-        contentText: b.contentText ?? '',
-        contentJson: b.contentJson ?? null,
-        metadataJson: b.metadataJson ?? null,
-        styleVariant: b.styleVariant ?? 'default',
-        orderIndex: bi++,
-      });
-    }
+    await createBlocks(s.blocks.map((b, bi) => ({
+      sectionId: section.id,
+      blockType: b.blockType,
+      contentText: b.contentText ?? '',
+      contentJson: b.contentJson ?? null,
+      metadataJson: b.metadataJson ?? null,
+      styleVariant: b.styleVariant ?? 'default',
+      orderIndex: bi,
+    })));
   }
 }

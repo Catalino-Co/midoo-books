@@ -14,13 +14,60 @@ import {
   textBlockCss,
   textBlockTag,
 } from './block-render-css';
-import { materializeTrailingSoftHyphen } from './hyphenation';
+import { breakCutCandidates, materializeTrailingSoftHyphen } from './hyphenation';
 
 const PT_TO_PX = 96 / 72;
 /** Sin holgura: el medidor usa el mismo CSS y ancho que el render. */
 const SPLIT_FIT_TOLERANCE_PX = 0;
 /** Umbral para agrupar rectángulos en la misma línea visual (subpíxeles / zoom). */
 const LINE_TOP_EPSILON_PX = 1;
+
+// ─── Caché de mediciones ─────────────────────────────────────────────────────
+//
+// Medir en el DOM es lo más caro de la paginación (≈ 60 % del tiempo en un libro de
+// 600+ páginas) y el motor pagina varias veces (el índice necesita los números de
+// página). Mismo texto + mismo estilo + misma caja → misma medida. La caché vive a
+// nivel de módulo y se separa por «entorno de medida» (ancho de caja, fuente base y
+// fuentes cargadas), así también sirve entre paginaciones sucesivas de la vista previa.
+
+const MAX_CACHE_ENTRIES = 60_000;
+const cachesByEnv = new Map<string, Map<string, unknown>>();
+const styleKeys = new WeakMap<object, string>();
+
+function styleKey(style: BookStyleDefinition): string {
+  let k = styleKeys.get(style);
+  if (!k) {
+    k = JSON.stringify(style);
+    styleKeys.set(style, k);
+  }
+  return k;
+}
+
+/** Fuentes cargadas en el documento: si cambian, las medidas anteriores no valen. */
+function loadedFontsSignature(): string {
+  if (typeof document === 'undefined' || !document.fonts) return '';
+  const out: string[] = [];
+  document.fonts.forEach(f => {
+    if (f.status === 'loaded') out.push(`${f.family}/${f.weight}/${f.style}/${f.unicodeRange}`);
+  });
+  return out.sort().join('|');
+}
+
+function cacheForEnv(env: string): Map<string, unknown> {
+  let c = cachesByEnv.get(env);
+  if (!c) {
+    // Solo se guarda el entorno más reciente y uno anterior (cambio de formato y vuelta).
+    if (cachesByEnv.size >= 2) cachesByEnv.delete(cachesByEnv.keys().next().value!);
+    c = new Map();
+    cachesByEnv.set(env, c);
+  }
+  return c;
+}
+
+/** Vacía la caché de mediciones (pruebas o cambios de fuentes fuera del flujo normal). */
+export function clearMeasurementCache(): void {
+  cachesByEnv.clear();
+}
 
 function lineHeightPx(style: BookStyleDefinition): number {
   return Math.max(1, style.fontSize * PT_TO_PX * style.lineHeight);
@@ -29,6 +76,21 @@ function lineHeightPx(style: BookStyleDefinition): number {
 export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter {
   private readonly host: HTMLDivElement;
   private readonly bodyWidthPx: number;
+  private readonly cache: Map<string, unknown>;
+  /** Aciertos y fallos de la caché (diagnóstico y pruebas). */
+  readonly cacheStats = { hits: 0, misses: 0 };
+
+  private memo<T>(key: string, compute: () => T): T {
+    if (this.cache.has(key)) {
+      this.cacheStats.hits++;
+      return this.cache.get(key) as T;
+    }
+    this.cacheStats.misses++;
+    const value = compute();
+    if (this.cache.size >= MAX_CACHE_ENTRIES) this.cache.clear();
+    this.cache.set(key, value);
+    return value;
+  }
 
   /**
    * @param metrics         métricas del motor; si traen `contentWidthMm` el ancho de
@@ -53,6 +115,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     this.host.style.contain = 'layout style paint';
     this.host.style.zIndex = '-1';
     document.body.appendChild(this.host);
+    this.cache = cacheForEnv(`${this.host.style.width}|${baseFontFamily}|${loadedFontsSignature()}`);
   }
 
   dispose(): void {
@@ -60,6 +123,17 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
   }
 
   measureTextBlock(input: {
+    blockType: DocumentBlock['blockType'];
+    text: string;
+    style: BookStyleDefinition;
+    continuedFromPreviousPage?: boolean;
+    continuesOnNextPage?: boolean;
+  }): MeasuredTextBlock {
+    const key = `t|${input.blockType}|${input.continuedFromPreviousPage ? 1 : 0}${input.continuesOnNextPage ? 1 : 0}|${styleKey(input.style)}|${input.text}`;
+    return this.memo(key, () => this.measureTextBlockUncached(input));
+  }
+
+  private measureTextBlockUncached(input: {
     blockType: DocumentBlock['blockType'];
     text: string;
     style: BookStyleDefinition;
@@ -80,6 +154,18 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
   }
 
   splitParagraph(input: {
+    text: string;
+    style: BookStyleDefinition;
+    availableUnits: number;
+    continuedFromPreviousPage: boolean;
+    minLinesAtPageBottom: number;
+    minLinesAtPageTop: number;
+  }): MeasuredParagraphSplit | null {
+    const key = `s|${input.availableUnits}|${input.continuedFromPreviousPage ? 1 : 0}|${input.minLinesAtPageBottom}|${input.minLinesAtPageTop}|${styleKey(input.style)}|${input.text}`;
+    return this.memo(key, () => this.splitParagraphUncached(input));
+  }
+
+  private splitParagraphUncached(input: {
     text: string;
     style: BookStyleDefinition;
     availableUnits: number;
@@ -172,37 +258,42 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
       widowOrphanAdjusted = true;
     }
 
-    // Corte en mitad de palabra (guion blando): el guion debe verse al pie de página.
-    const firstText = materializeTrailingSoftHyphen(text.slice(0, cut).replace(/\s+$/u, ''));
-    const restText = text.slice(cut).replace(/^\s+/u, '');
-    if (!restText) return null;
+    // El corte debe caer en un espacio o en un guion blando: si el índice del DOM quedó
+    // en mitad de una sílaba, se ajusta al corte válido más cercano (hyphenation.ts).
+    for (const candidate of breakCutCandidates(text, cut)) {
+      // Corte en mitad de palabra (guion blando): el guion debe verse al pie de página.
+      const firstText = materializeTrailingSoftHyphen(text.slice(0, candidate).replace(/\s+$/u, ''));
+      const restText = text.slice(candidate).replace(/^\s+/u, '');
+      if (!restText || !firstText) continue;
 
-    const firstMeasure = this.measureElement(
-      'PARAGRAPH',
-      firstText,
-      input.style,
-      input.continuedFromPreviousPage,
-      true,
-    );
-    if (firstMeasure.totalHeightPx > input.availableUnits + SPLIT_FIT_TOLERANCE_PX) return null;
-    if (firstMeasure.lineCount < input.minLinesAtPageBottom) return null;
+      const firstMeasure = this.measureElement(
+        'PARAGRAPH',
+        firstText,
+        input.style,
+        input.continuedFromPreviousPage,
+        true,
+      );
+      if (firstMeasure.totalHeightPx > input.availableUnits + SPLIT_FIT_TOLERANCE_PX) continue;
+      if (firstMeasure.lineCount < input.minLinesAtPageBottom) continue;
 
-    const restMeasure = this.measureElement(
-      'PARAGRAPH',
-      restText,
-      input.style,
-      true,
-      false,
-    );
-    if (restMeasure.lineCount < input.minLinesAtPageTop) return null;
+      const restMeasure = this.measureElement(
+        'PARAGRAPH',
+        restText,
+        input.style,
+        true,
+        false,
+      );
+      if (restMeasure.lineCount < input.minLinesAtPageTop) continue;
 
-    return {
-      first: firstText,
-      rest: restText,
-      measuredUnits: Math.ceil(firstMeasure.totalHeightPx),
-      fragmentLineCount: firstMeasure.lineCount,
-      widowOrphanAdjusted,
-    };
+      return {
+        first: firstText,
+        rest: restText,
+        measuredUnits: Math.ceil(firstMeasure.totalHeightPx),
+        fragmentLineCount: firstMeasure.lineCount,
+        widowOrphanAdjusted: widowOrphanAdjusted || candidate !== cut,
+      };
+    }
+    return null;
   }
 
   /** Respaldo estable (palabras) si el DOM no expone líneas de forma fiable. */
@@ -378,6 +469,10 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
 
   /** Alto (px) de un pie de imagen con el CSS compartido. */
   measureCaption(text: string): number {
+    return this.memo(`c|${text}`, () => this.measureCaptionUncached(text));
+  }
+
+  private measureCaptionUncached(text: string): number {
     this.host.innerHTML = '';
     const wrapper = document.createElement('div');
     wrapper.style.display = 'flow-root';
@@ -394,6 +489,10 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
    * BookPage pinta con {@html}, dentro del mismo envoltorio flow-root.
    */
   measureHtml(html: string): number {
+    return this.memo(`h|${html}`, () => this.measureHtmlUncached(html));
+  }
+
+  private measureHtmlUncached(html: string): number {
     this.host.innerHTML = '';
     const wrapper = document.createElement('div');
     wrapper.style.display = 'flow-root';

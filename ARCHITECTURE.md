@@ -261,6 +261,7 @@ BookProject
 sql.js trabaja en memoria y vuelca la BD entera a `{userData}/midoo-books.db`. Garantías:
 
 - **Escritura atómica**: temporal en la misma carpeta + `fsync` + `rename` (con reintentos si Windows tiene el archivo bloqueado). Un cierre brusco deja el archivo anterior intacto; los temporales huérfanos se borran al arrancar.
+- **Creación por lotes**: `blocks:createMany` crea varios bloques en una transacción y un solo viaje por IPC (importar Markdown, plantillas, duplicar sección). Si uno falla, no se crea ninguno.
 - **Escrituras agrupadas**: `persist()` marca cambios y escribe a los ~250 ms; `flushDatabase()` escribe ya. Si falla se reintenta cada 2 s y la UI muestra un aviso (`db:saveStatus`). Al salir, si no se puede guardar, se pregunta antes de cerrar.
 - **Claves foráneas activas** (`PRAGMA foreign_keys = ON`): borrar un libro borra en cascada secciones, bloques, maqueta, assets y exportaciones. `Database.export()` de sql.js cierra y reabre la BD y los PRAGMA vuelven a su valor por defecto: se reactivan tras cada export.
 - **Migraciones**: cada una en su transacción, con las claves desactivadas (varias recrean tablas y un `DROP` con claves activas borraría los hijos). Antes de migrar se copia el archivo. v15 limpió las filas huérfanas de borrados anteriores.
@@ -304,7 +305,7 @@ Los estilos viven en `layout_settings.styles_json` como un `BookStyleMap` JSON s
 El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unidad = 1 px CSS a 96 dpi**.
 
 1. **`computeLayoutEngineMetricsForPreviewWidth`** — la caja de texto es exactamente la hoja menos los márgenes (`getEngineContentBoxMm`). Ya no se restan rellenos «de preview». Define `pageBodyHeightUnits`, `pageBodyWidthUnits`, `unitsPerMm`, `contentWidthMm`.
-2. **`BrowserPreviewTextMeasurer`** — mide en un elemento oculto del mismo ancho (en mm) y con el mismo CSS que el render (`block-render-css.ts`), incluida la fuente base del libro. Las fuentes propias se cargan antes de medir (`book-fonts.service.ts`).
+2. **`BrowserPreviewTextMeasurer`** — mide en un elemento oculto del mismo ancho (en mm) y con el mismo CSS que el render (`block-render-css.ts`), incluida la fuente base del libro. Las fuentes propias se cargan antes de medir (`book-fonts.service.ts`). **Caché de mediciones** a nivel de módulo: misma entrada (texto + estilo + banderas) en el mismo entorno (ancho de caja + fuente base + fuentes cargadas) → misma medida, sin volver al DOM. Sirve entre las pasadas del índice y entre paginaciones sucesivas de la vista previa (`clearMeasurementCache()` la vacía).
 3. **`buildPaginatedLayout`** — itera bloques, mide alturas, decide saltos y genera `PaginatedBookResult`. Las imágenes en el flujo reciben `imageBox` (mm), calculado con el % de ancho del bloque y la proporción real del asset.
 4. **`BookPage.svelte`** (`src/lib/components/book/`) — **único componente que dibuja una página**. Lo usan la vista previa (`BookPagedPreview`, escalada con `transform: scale`) y la ruta `/export-render` que se imprime a PDF. Por eso la vista previa y el PDF son idénticos.
 
@@ -317,6 +318,9 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 - La caja de texto (`.bp-box`) es una columna flex; los bloques no encogen (`flex-shrink: 0`). Un espaciador con `margin-top: auto` antes del primer bloque anclado lo empuja al pie de la caja.
 - Etiqueta (`BADGE`) y Cita bíblica (`VERSE`) se pintan con el HTML de `composite-blocks.ts` (CSS en línea) y el motor mide ese mismo HTML (`measureHtml`).
 - Guionización: con `LayoutSettings.hyphenate` el motor inserta guiones blandos (U+00AD, patrones de español del paquete `hyphen`) en párrafos, citas y frases centradas ANTES de medir. El CSS usa `hyphens: manual`, así la partición es la misma en todos los sistemas. Si un párrafo se corta en mitad de palabra, el fragmento termina con un guion visible.
+- Corte de párrafo entre páginas: el índice de inicio de renglón que da el DOM puede caer un carácter después del guion blando real (el rectángulo del carácter que sigue a un corte con guion se informa a veces en el renglón anterior). `breakCutCandidates()` (`hyphenation.ts`) ajusta el corte al espacio o guion blando válido más cercano; nunca se corta en mitad de una sílaba.
+- En `/export-render`, antes de imprimir, `stripUnusedSoftHyphens()` (`soft-hyphen-cleanup.ts`) quita del DOM los guiones blandos que no partieron renglón (miden 0 de ancho), para que no queden en la capa de texto del PDF (búsqueda, copiar/pegar). No mueve ninguna línea: el corte del navegador es voraz. Mide todo primero y escribe después (si se intercalan, el navegador rehace la maqueta del documento en cada nodo).
+- Índice: su HTML sale de `toc-html.ts` y el motor lo mide con `measureHtml` (filas de dos renglones incluidas). La primera pasada ya reserva todas las entradas (sin número de página); se repagina hasta que las entradas no cambian y se reutilizan las páginas de la pasada que convergió (normalmente 2 pasadas).
 
 ### Reglas especiales de paginación
 - `PAGE_BREAK` → nueva página inmediata
@@ -371,7 +375,8 @@ exportPdf(bookId, format)
   → IPC exports:renderPdf            (el main construye la URL con ui-origin.ts; ignora baseUrl)
       → BrowserWindow oculto carga /export-render/[bookId]?format=screen|print
       → Espera window.__exportReady → { ok, pages, widthMm, heightMm }
-        (layout pintado + fuentes cargadas + imágenes decodificadas; timeout 60 s → error)
+        (layout pintado + fuentes cargadas + imágenes decodificadas + guiones blandos sin usar quitados;
+         límite = 60 s + 25 ms por bloque, máx. 15 min — electron/lib/export-timeout.ts)
       → win.show() off-screen (activa GPU compositor)
       → printToPDF({ preferCSSPageSize: true, margins: 0, printBackground: true })
         (sin preferCSSPageSize Chromium ignora @page y saca tamaño Carta)
@@ -414,7 +419,7 @@ midoo-media://r/{bookId}/{storagePath}
 ### 9.3 Fuentes propias del libro
 
 - Se importan desde **Estilos → Fuentes del libro** (`.ttf`, `.otf`, `.woff`, `.woff2`) como assets de tipo `font` (migración v12: `font_family`, `font_weight`, `font_style`).
-- Familia, peso y estilo se leen de las tablas `name`/`OS/2` (TTF/OTF) o se deducen del nombre del archivo (WOFF/WOFF2) — `electron/lib/font-metadata.ts`. La familia es editable.
+- Familia, peso y estilo se leen de las tablas `name`/`OS/2` — TTF/OTF directo, WOFF descomprimiendo cada tabla con zlib y WOFF2 descomprimiendo el flujo brotli (`electron/lib/font-metadata.ts`). Sin nombre tipográfico (ID 16), se quita el peso del nombre heredado («Source Serif 4 SemiBold» → «Source Serif 4»). Si el archivo no se puede leer, se deduce del nombre del archivo, incluida la convención fontsource (`source-serif-4-latin-700-italic.woff`). La familia es editable.
 - `ensureBookFontsLoaded(bookId)` las registra con `FontFace` antes de medir, en la vista previa y en `/export-render`. Chromium las incrusta en el PDF; el EPUB las copia a `OEBPS/fonts/` con `@font-face`.
 - La **fuente base del libro** es `LayoutSettings.bodyFontFamily`; los estilos con `fontFamily = null` la heredan.
 

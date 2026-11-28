@@ -27,6 +27,7 @@
   import type { PaginatedBookResult } from '$lib/core/editorial/page-layout-model';
   import type { Asset } from '$lib/core/domain/asset';
   import BookPage from '$lib/components/book/BookPage.svelte';
+  import { stripUnusedSoftHyphens } from '$lib/core/editorial/soft-hyphen-cleanup';
 
   type ReadyDetail =
     | { ok: true; pages: number; widthMm: number; heightMm: number }
@@ -88,6 +89,17 @@
       await document.fonts.ready;
       // Dos frames para asegurar que el último layout está pintado.
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+      // Guiones blandos que no partieron línea: fuera de la capa de texto del PDF
+      // (búsqueda y copiar/pegar). No cambia la maqueta: ver soft-hyphen-cleanup.ts.
+      const root = document.querySelector('.export-root');
+      if (root && layout.layoutSettings.hyphenate) {
+        const t0 = performance.now();
+        const removed = stripUnusedSoftHyphens(root);
+        // Diagnóstico (pruebas de escala): cuántos se quitaron y cuánto tardó.
+        (window as any).__softHyphenCleanup = { removed, ms: Math.round(performance.now() - t0) };
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      }
 
       const sheet = sheetMm(layout);
       signal({ ok: true, pages: layout.pages.length, widthMm: sheet.widthMm, heightMm: sheet.heightMm });

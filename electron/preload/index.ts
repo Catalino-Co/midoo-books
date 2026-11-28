@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ── DocumentBlock CRUD ────────────────────────────────────────────────────
   blocks: {
     create:         (input)                  => ipcRenderer.invoke('blocks:create', input),
+    createMany:     (inputs)                 => ipcRenderer.invoke('blocks:createMany', inputs),
     listBySection:  (sectionId)              => ipcRenderer.invoke('blocks:listBySection', sectionId),
     getById:        (id)                     => ipcRenderer.invoke('blocks:getById', id),
     update:         (id, input)              => ipcRenderer.invoke('blocks:update', id, input),

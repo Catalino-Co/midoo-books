@@ -134,6 +134,11 @@ export class ElectronAdapter implements IPlatformAdapter {
     return unwrap(await this.api.blocks.create(input));
   }
 
+  async createBlocks(inputs: CreateBlockInput[]): Promise<DocumentBlock[]> {
+    if (inputs.length === 0) return [];
+    return unwrap(await this.api.blocks.createMany(inputs));
+  }
+
   async listBlocksBySection(sectionId: string): Promise<DocumentBlock[]> {
     return unwrap(await this.api.blocks.listBySection(sectionId));
   }

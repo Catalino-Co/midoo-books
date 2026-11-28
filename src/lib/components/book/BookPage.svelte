@@ -57,6 +57,7 @@
     separatorOrnamentSvg,
   } from '$lib/core/editorial/separator-content';
   import { compositeBlockHtml, isCompositeBlockType } from '$lib/core/editorial/composite-blocks';
+  import { tocChunkHtml } from '$lib/core/editorial/toc-html';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -343,28 +344,23 @@
         {/if}
         {#if pl.syntheticType === 'TOC'}
           <div class="bp-block">
-            <section class="toc">
-              {#if pl.tocConfig?.showTitle}
-                <h2 class="toc__title" style={buildBookStyleCss(bookStyles.HEADING_1)}>{pl.tocConfig.titleText}</h2>
-              {/if}
-              {#if pl.tocEntries && pl.tocEntries.length > 0}
-                <div class="toc__list">
-                  {#each pl.tocEntries as entry (`${entry.targetSectionId}-${entry.orderIndex}`)}
-                    <div class="toc__row" style={buildBookStyleCss(bookStyles.TOC_ENTRY, { includeMargins: false, includeMaxWidth: false })}>
-                      <span class="toc__label">{entry.label}</span>
-                      {#if pl.tocConfig?.showDotLeaders}
-                        <span class="toc__dots" aria-hidden="true"></span>
-                      {:else}
-                        <span class="toc__gap" aria-hidden="true"></span>
-                      {/if}
-                      <span class="toc__page">{entry.pageNumberVisible ?? ''}</span>
-                    </div>
-                  {/each}
-                </div>
-              {:else if mode === 'preview'}
-                <p class="toc__empty">Todavía no hay entradas para mostrar.</p>
-              {/if}
-            </section>
+            {#if pl.tocEntries && pl.tocEntries.length > 0}
+              <!-- Mismo HTML que mide el motor (toc-html.ts): el índice no se desborda. -->
+              {@html tocChunkHtml(pl.tocEntries, {
+                showTitle: !!pl.tocConfig?.showTitle,
+                titleText: pl.tocConfig?.titleText ?? 'Índice',
+                showDotLeaders: pl.tocConfig?.showDotLeaders ?? true,
+              }, bookStyles)}
+            {:else}
+              <section class="toc">
+                {#if pl.tocConfig?.showTitle}
+                  <h2 class="toc__title" style={buildBookStyleCss(bookStyles.HEADING_1)}>{pl.tocConfig.titleText}</h2>
+                {/if}
+                {#if mode === 'preview'}
+                  <p class="toc__empty">Todavía no hay entradas para mostrar.</p>
+                {/if}
+              </section>
+            {/if}
           </div>
 
         {:else if pl.block?.blockType === 'CHAPTER_OPENING'}
@@ -648,19 +644,13 @@
   .sep--line :global(svg) { height: 3mm; opacity: 0.6; }
   .sep--dots :global(svg) { height: 3.2mm; }
 
-  /* ── Índice ── */
+  /* ── Índice (las filas llevan CSS en línea: toc-html.ts) ── */
   .toc {
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
   .toc__title { margin: 0 0 0.3em; text-align: center; }
-  .toc__list  { display: flex; flex-direction: column; gap: 7px; }
-  .toc__row   { display: flex; align-items: baseline; gap: 8px; }
-  .toc__label { min-width: 0; }
-  .toc__dots  { flex: 1; border-bottom: 1px dotted rgba(0, 0, 0, 0.45); transform: translateY(-2px); }
-  .toc__gap   { flex: 1; }
-  .toc__page  { min-width: 1.8em; text-align: right; font-variant-numeric: tabular-nums; }
   .toc__empty { margin: 0; font-size: 9pt; color: rgba(0, 0, 0, 0.42); font-style: italic; }
 
   /* ── Portadilla (TITLE_PAGE) ── */

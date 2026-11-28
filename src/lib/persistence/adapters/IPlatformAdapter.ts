@@ -69,6 +69,8 @@ export interface IPlatformAdapter {
 
   // ── DocumentBlock ─────────────────────────────────────────────────────────
   createBlock(input: CreateBlockInput):                   Promise<DocumentBlock>;
+  /** Crea varios bloques de una vez (una transacción en Electron). */
+  createBlocks(inputs: CreateBlockInput[]):               Promise<DocumentBlock[]>;
   listBlocksBySection(sectionId: string):                 Promise<DocumentBlock[]>;
   updateBlock(id: string, input: UpdateBlockInput):       Promise<DocumentBlock | null>;
   deleteBlock(id: string):                                Promise<boolean>;

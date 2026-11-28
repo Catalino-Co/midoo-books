@@ -19,6 +19,7 @@
  *
  * Bloques (básico):
  *   blocks:create          → CreateBlockInput → DocumentBlock
+ *   blocks:createMany      → CreateBlockInput[] → DocumentBlock[] (una transacción)
  *   blocks:listBySection   → sectionId: string → DocumentBlock[]
  *   blocks:update          → { id, input } → DocumentBlock | null
  *   blocks:delete          → id: string → { deleted: boolean }
@@ -119,6 +120,13 @@ export function registerBooksHandlers(): void {
 
   ipcMain.handle('blocks:create', (_event, input: CreateBlockInput) =>
     safe(() => BlockRepo.createBlock(input))
+  );
+
+  ipcMain.handle('blocks:createMany', (_event, inputs: CreateBlockInput[]) =>
+    safe(() => {
+      if (!Array.isArray(inputs)) throw new Error('blocks:createMany espera una lista de bloques.');
+      return BlockRepo.createBlocks(inputs);
+    })
   );
 
   ipcMain.handle('blocks:listBySection', (_event, sectionId: string) =>

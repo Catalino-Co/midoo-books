@@ -15,8 +15,9 @@
 import { ipcMain, dialog, BrowserWindow } from 'electron';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { ExportRepo } from '../../database/repositories/index';
+import { BlockRepo, ExportRepo } from '../../database/repositories/index';
 import { uiUrl } from '../../main/ui-origin';
+import { exportReadyTimeoutMs } from '../../lib/export-timeout';
 import type { CreateExportJobInput, UpdateExportJobInput } from '../../../src/lib/core/domain/export';
 
 // ─── Tipo de opciones de render PDF ──────────────────────────────────────────
@@ -30,9 +31,6 @@ interface PdfRenderOptions {
    */
   baseUrl?: string;
 }
-
-/** Tiempo máximo para que /export-render pagine, cargue fuentes e imágenes. */
-const EXPORT_READY_TIMEOUT_MS = 60_000;
 
 /**
  * Renderiza el libro a PDF con la MISMA ruta y el MISMO componente de página que la
@@ -60,6 +58,13 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     },
   });
 
+  let timeoutMs = exportReadyTimeoutMs(0);
+  try {
+    timeoutMs = exportReadyTimeoutMs(BlockRepo.countBlocksByBook(bookId));
+  } catch {
+    // Si no se puede contar, queda el mínimo.
+  }
+
   try {
     await win.loadURL(url);
 
@@ -67,7 +72,7 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     // el layout está pintado, las fuentes cargadas y todas las imágenes decodificadas.
     const ready = await win.webContents.executeJavaScript(`
       new Promise((resolve) => {
-        const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), ${EXPORT_READY_TIMEOUT_MS});
+        const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), ${timeoutMs});
         const done = (v) => { clearTimeout(timer); resolve(v ?? { ok: true }); };
         const fail = (e) => { clearTimeout(timer); resolve({ ok: false, error: String(e && e.message || e) }); };
         if (window.__exportReady) window.__exportReady.then(done, fail);
@@ -78,7 +83,7 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     if (!ready?.ok) {
       throw new Error(
         ready?.error === 'timeout'
-          ? `La vista de exportación no terminó en ${EXPORT_READY_TIMEOUT_MS / 1000} s.`
+          ? `La vista de exportación no terminó en ${Math.round(timeoutMs / 1000)} s.`
           : `No se pudo preparar el PDF: ${ready?.error ?? 'error desconocido'}`,
       );
     }
