@@ -59,6 +59,8 @@ import { calloutHtml, calloutPartGapPx, parseCalloutBody, parseCalloutContent } 
 import { parseTableContent, parseTableMarkdown, tableHtml } from './table-html';
 import { applyFigureNumbering } from './figure-numbering';
 import { imageCaptionCss } from './block-render-css';
+import { parseSectionStructure, sectionLabelParts, splitLabeledTitle } from './section-structure';
+import { splitChapterTitleHtml, type PartPageData } from './part-html';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
 /** Referencia histórica del motor v1 (A5 por defecto); el render real usa `engineMetrics`. */
@@ -522,6 +524,10 @@ class Paginator {
   private estimateBlockHeightForPlacement(block: DocumentBlock, section: DocumentSection): number {
     if (block.blockType === 'BADGE' || block.blockType === 'VERSE') {
       return this.compositeBlockUnits(block, section);
+    }
+    const splitTitle = this.splitChapterTitle(block, section);
+    if (splitTitle && this.textMeasurement?.measureHtml) {
+      return this.textMeasurement.measureHtml(splitTitle);
     }
     if (block.blockType === 'LIST') {
       const m = this.listMetrics(block, section);
@@ -1137,9 +1143,10 @@ class Paginator {
   ): void {
     const measure = (html: string) => this.textMeasurement!.measureHtml!(html);
     const titleUnits = measure(tocChunkHtml([], { ...tocConfig, showTitle: true }, this.bookStyles));
+    const rowOpts = { showDotLeaders: tocConfig.showDotLeaders, labelColumn: tocConfig.labelColumn, accent: this.componentsConfig().headings.labelColor };
     // Fila medida con un número de página de ancho típico si aún no se conoce.
     const rowUnits = tocEntries.map(e => measure(
-      tocRowHtml({ ...e, pageNumberVisible: e.pageNumberVisible ?? '000' }, this.bookStyles, tocConfig.showDotLeaders),
+      tocRowHtml({ ...e, pageNumberVisible: e.pageNumberVisible ?? '000' }, this.bookStyles, rowOpts),
     ));
     let index = 0;
     let showTitle = showTitleFirst;
@@ -1325,6 +1332,40 @@ class Paginator {
       if (start < total) this.startNewContentPage('Continuación de código');
     }
     if (block.pageBreakAfter) this.forceNext = true;
+  }
+
+  /**
+   * HTML del Título 1 partido («CAPÍTULO 9» + nombre + filete) o null si el bloque no
+   * es un título de capítulo con etiqueta o el libro no usa ese estilo.
+   */
+  private splitChapterTitle(block: DocumentBlock, section: DocumentSection): string | null {
+    if (block.blockType !== 'HEADING_1') return null;
+    const cfg = this.componentsConfig();
+    if (cfg.headings.chapterStyle !== 'split') return null;
+    const parts = splitLabeledTitle(block.contentText);
+    if (!parts) return null;
+    const style = this.effectiveStyle(section, block) ?? this.bookStyles.HEADING_1;
+    return splitChapterTitleHtml(parts.label, parts.name, style, cfg, this.layoutSettings.headingFontFamily ?? null);
+  }
+
+  /** Página de Parte: composición a página completa (sin flujo, cabecera ni folio). */
+  placePart(section: DocumentSection, data: PartPageData): void {
+    if (this.used > 0 || this.pages[this.currentIdx].placements.length > 0) this.startNewContentPage('Página de Parte');
+    this.placePlacement(section, {
+      block: null,
+      estimatedUnits: this.metrics.pageBodyHeightUnits,
+      fullPageComposition: true,
+      syntheticType: 'PART',
+      partData: data,
+    }, this.metrics.pageBodyHeightUnits);
+    this.startNewContentPage('Tras la página de Parte');
+  }
+
+  private structureCache = new Map<string, ReturnType<typeof parseSectionStructure>>();
+  private sectionStructure(section: DocumentSection) {
+    let s = this.structureCache.get(section.id);
+    if (!s) { s = parseSectionStructure(section.settingsJson); this.structureCache.set(section.id, s); }
+    return s;
   }
 
   private componentsConfigCache: ComponentsConfig | null = null;
@@ -1537,6 +1578,11 @@ class Paginator {
   }
 
   placeBlock(block: DocumentBlock, section: DocumentSection, next: DocumentBlock | undefined): void {
+    // Regla de la sección: cada Título 2 en página nueva (p. ej. un reto por página).
+    if (block.blockType === 'HEADING_2' && this.used > 0 && this.sectionStructure(section).h2StartsPage) {
+      this.startNewContentPage('Título 2 en página nueva (regla de la sección)');
+      this.forceNext = false;
+    }
     if (this.forceNext) {
       this.startNewContentPage('Salto pendiente (pageBreakAfter anterior)');
       this.forceNext = false;
@@ -1762,12 +1808,18 @@ function paginateBookPass(
   );
 
   let first = true;
-  for (const section of sections) {
+  for (let si = 0; si < sections.length; si++) {
+    const section = sections[si]!;
     const blocks = [...(snapshot.blocksBySectionId[section.id] ?? [])].sort(
       (a, b) => a.orderIndex - b.orderIndex,
     );
     pag.beginSection(section, first, blocks[0]);
     first = false;
+
+    if (section.sectionType === 'PART') {
+      pag.placePart(section, partPageData(section, blocks, sections.slice(si + 1)));
+      continue;
+    }
 
     const autoInsertTocAtSectionStart =
       section.sectionType === 'TOC' && !blocks.some(block => blockContainsTocMarker(block.contentText));
@@ -1792,8 +1844,22 @@ function paginateBookPass(
   return pag.pages;
 }
 
+/** Datos de la página de Parte: etiqueta, título, subtítulo y capítulos hasta la siguiente Parte. */
+export function partPageData(section: DocumentSection, blocks: DocumentBlock[], following: DocumentSection[]): PartPageData {
+  const { label, name } = sectionLabelParts(section);
+  const st = parseSectionStructure(section.settingsJson);
+  const firstText = blocks.find(b => (b.blockType === 'CENTERED_PHRASE' || b.blockType === 'PARAGRAPH') && b.contentText.trim());
+  const chapters: PartPageData['chapters'] = [];
+  for (const s of following) {
+    if (s.sectionType === 'PART') break;
+    if (!s.includeInToc || !s.title.trim()) continue;
+    chapters.push(sectionLabelParts(s));
+  }
+  return { label, title: name, subtitle: st.subtitle || (firstText ? inlinePlainText(firstText.contentText.trim()) : ''), chapters };
+}
+
 function tocEntriesSignature(entries: TocEntry[]): string {
-  return entries.map(entry => `${entry.targetSectionId}:${entry.pageNumberVisible ?? ''}:${entry.label}`).join('|');
+  return entries.map(entry => `${entry.targetBlockId ?? entry.targetSectionId}:${entry.pageNumberVisible ?? ''}:${entry.label}`).join('|');
 }
 
 /**
@@ -1827,14 +1893,15 @@ export function buildPaginatedLayout(
   // El índice necesita los números de página y los números dependen del alto del
   // índice: se pagina hasta que las entradas no cambian. La primera pasada ya reserva
   // el índice con todas sus entradas (sin número), así suele bastar con dos pasadas.
-  let tocEntries: TocEntry[] = buildTocEntries({ sections, pages: [] });
+  const tocBlocks = snapshot.blocksBySectionId;
+  let tocEntries: TocEntry[] = buildTocEntries({ sections, pages: [], blocksBySectionId: tocBlocks, config: tocConfig });
   let pages: RenderedPage[] = [];
   let lastSignature = tocEntriesSignature(tocEntries);
   let converged = false;
 
   for (let pass = 0; pass < 4; pass++) {
     pages = paginateBookPass(snapshot, sections, tocEntries, tocConfig, engineMetrics, options.textMeasurement ?? null);
-    const nextEntries = buildTocEntries({ sections, pages });
+    const nextEntries = buildTocEntries({ sections, pages, blocksBySectionId: tocBlocks, config: tocConfig });
     const signature = tocEntriesSignature(nextEntries);
     tocEntries = nextEntries;
     if (signature === lastSignature) {

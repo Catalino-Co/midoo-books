@@ -41,7 +41,9 @@ export interface PlacedBlock {
   coverBackdrop?: boolean;
   tocEntries?: TocEntry[];
   tocConfig?: TocConfig;
-  syntheticType?: 'TOC';
+  syntheticType?: 'TOC' | 'PART';
+  /** Página de Parte (syntheticType 'PART'). */
+  partData?: import('./part-html').PartPageData;
   /** Bloque Lista partido entre páginas: elementos [start, end) de esta colocación. */
   listRange?: { start: number; end: number };
   /** Bloque Código partido entre páginas: renglones [start, end) de esta colocación. */

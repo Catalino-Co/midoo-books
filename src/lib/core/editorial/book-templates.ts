@@ -142,7 +142,7 @@ const ILLUSTRATED_NOVEL: BookTemplate = {
       showHeader: false,
       hyphenate: true,
       footerConfigJson: serializeFooterConfig({ folioStyle: 'dashes', position: 'center', ornament: 'none' }),
-      headerConfigJson: serializeHeaderConfig({ content: 'alternate', position: 'outside', uppercase: true }),
+      headerConfigJson: serializeHeaderConfig({ content: 'alternate', position: 'outside', uppercase: true, hideOnFirstPage: false }),
       pageBackgroundJson: null,
       stylesJson: buildStyles(base, {
         TITLE: { fontSize: 26, textTransform: 'uppercase', letterSpacing: 0.04, lineHeight: 1.08, maxWidth: 90 },

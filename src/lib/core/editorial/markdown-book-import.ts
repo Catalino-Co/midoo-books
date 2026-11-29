@@ -13,6 +13,7 @@ import {
 } from './markdown-to-blocks';
 import { inferSectionTypeFromTitle } from './section-title-heuristic';
 import { inlinePlainText } from './inline-markdown';
+import { mergeSectionStructure } from './section-structure';
 import { blockTypeLabel } from './block-type-catalog';
 
 /** Línea de título de sección: un solo `#` ATX, sin duplicar el título como bloque H1. */
@@ -23,7 +24,20 @@ export interface MarkdownBookSectionDraft {
   sectionType:   SectionType;
   bodyMarkdown:  string;
   blockDrafts:   MarkdownBlockDraft[];
+  /** Ajustes de la sección (p. ej. subtítulo de una Parte). */
+  settingsJson?: string | null;
 }
+
+export interface MarkdownBookImportOptions {
+  /**
+   * Añadir el título de cada sección como Título 1 al principio (visible en la página).
+   * No se añade en portadas, índice ni Partes (la Parte ya muestra su título), ni si
+   * la sección ya empieza con un Título 1.
+   */
+  titleBlocks?: boolean;
+}
+
+const NO_TITLE_BLOCK = new Set<SectionType>(['COVER', 'BACK_COVER', 'BLANK', 'TOC', 'PART', 'TITLE_PAGE']);
 
 export interface BookMarkdownImportPreviewSectionRow {
   title:        string;
@@ -118,16 +132,31 @@ export function validateMarkdownBookForImport(
   return { ok: true };
 }
 
-export function parseMarkdownBookToSectionDrafts(source: string): MarkdownBookSectionDraft[] {
+export function parseMarkdownBookToSectionDrafts(
+  source: string,
+  options: MarkdownBookImportOptions = {},
+): MarkdownBookSectionDraft[] {
   const segments = segmentMarkdownBookByH1(source);
   return segments.map(seg => {
     const sectionType = inferSectionTypeFromTitle(seg.title);
-    const blockDrafts = parseMarkdownToBlockDrafts(seg.body);
+    let blockDrafts = parseMarkdownToBlockDrafts(seg.body);
+    let settingsJson: string | null = null;
+    if (sectionType === 'PART') {
+      // Parte: el primer párrafo es el subtítulo; la página se compone sola.
+      const sub = blockDrafts.find(b => b.blockType === 'PARAGRAPH' || b.blockType === 'CENTERED_PHRASE');
+      settingsJson = mergeSectionStructure(null, {
+        label: '', subtitle: sub ? inlinePlainText(sub.contentText) : '', h2StartsPage: false, tocHeadings: true,
+      });
+      blockDrafts = [];
+    } else if (options.titleBlocks && !NO_TITLE_BLOCK.has(sectionType) && blockDrafts[0]?.blockType !== 'HEADING_1') {
+      blockDrafts = [{ blockType: 'HEADING_1', contentText: seg.title.trim() }, ...blockDrafts];
+    }
     return {
       title:        seg.title.trim(),
       sectionType,
       bodyMarkdown: seg.body,
       blockDrafts,
+      settingsJson,
     };
   });
 }

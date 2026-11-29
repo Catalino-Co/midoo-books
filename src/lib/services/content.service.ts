@@ -260,11 +260,12 @@ export async function importMarkdownBook(
   markdown: string,
   mode: MarkdownBookImportMode,
   currentSections: DocumentSection[],
+  options: { titleBlocks?: boolean } = {},
 ): Promise<DocumentSection[]> {
   const v = validateMarkdownBookForImport(markdown);
   if (!v.ok) throw new Error(v.message);
 
-  const drafts = parseMarkdownBookToSectionDrafts(markdown);
+  const drafts = parseMarkdownBookToSectionDrafts(markdown, options);
   if (drafts.length === 0) {
     throw new Error('No se pudo extraer ninguna sección del Markdown.');
   }
@@ -284,6 +285,7 @@ export async function importMarkdownBook(
       title:            d.title,
       includeInToc:     defaults.includeInToc,
       startOnRightPage: defaults.startOnRightPage,
+      settingsJson:     d.settingsJson ?? null,
     });
     await createBlocks(d.blockDrafts.map(b => ({
       sectionId:   section.id,

@@ -3,6 +3,7 @@ import type { LayoutSettings } from '$lib/core/domain/layout';
 import type { SectionType, DocumentSection } from '$lib/core/domain/section';
 import type { RenderedPage } from './page-layout-model';
 import { parseSectionSettingsOverrides, resolveSectionEditorialRules } from './section-type-catalog';
+import { sectionLabelParts } from './section-structure';
 
 export type EditorialNumberingScope = 'frontmatter' | 'body' | null;
 
@@ -13,6 +14,8 @@ export interface PageEditorialFrame {
   editorialLabel: string | null;
   showPageNumber: boolean;
   headerText: string | null;
+  /** Cabecera de dos lados (modo «label-title»): etiqueta («Capítulo 9»), a la izquierda. */
+  headerLabel?: string | null;
   footerText: string | null;
   /** Ornamento del pie para esta página (null = ninguno). */
   footerOrnament?: Exclude<FooterOrnament, 'none'> | null;
@@ -163,6 +166,8 @@ export function buildEditorialFrames(params: {
   const sectionsById = new Map<string, DocumentSection>(sections.map(section => [section.id, section]));
 
   const footerConfig = parseFooterConfig(settings.footerConfigJson);
+  const headerConfig = parseHeaderConfig(settings.headerConfigJson);
+  let previousSectionId: string | null = null;
   let bodyStarted = false;
   let frontmatterOrdinal = 0;
   let bodyOrdinal = Math.max(1, settings.pageNumberStart);
@@ -192,7 +197,16 @@ export function buildEditorialFrames(params: {
       : null;
 
     const showPageNumber = shouldShowPageNumber(page, section, hiddenSectionTypes, settings, editorialLabel);
-    const headerText = resolveHeaderText(page, section, bookTitle, settings);
+    // Primera página de la sección: con «ocultar en la primera página», sin cabecera.
+    const firstOfSection = page.primarySectionId !== previousSectionId;
+    previousSectionId = page.primarySectionId ?? previousSectionId;
+    let headerText = headerConfig.hideOnFirstPage && firstOfSection ? null : resolveHeaderText(page, section, bookTitle, settings);
+    let headerLabel: string | null = null;
+    if (headerText && headerConfig.content === 'label-title' && section) {
+      const parts = sectionLabelParts(section);
+      headerLabel = parts.label;
+      headerText = parts.name;
+    }
     const footerText = showPageNumber && editorialLabel
       ? formatFolio(editorialLabel, footerConfig.folioStyle)
       : null;
@@ -204,6 +218,7 @@ export function buildEditorialFrames(params: {
       editorialLabel,
       showPageNumber,
       headerText,
+      headerLabel,
       footerText,
       footerOrnament: resolveFooterOrnament(page, section, settings, footerConfig.ornament),
     };

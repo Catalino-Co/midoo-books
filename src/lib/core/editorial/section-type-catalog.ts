@@ -79,6 +79,7 @@ export const SECTION_TYPE_CATALOG: SectionTypeMeta[] = [
   { type: 'TOC',               label: 'Índice / tabla de contenidos', badge: 'Índice',     group: 'frontmatter' },
   { type: 'PREFACE',           label: 'Prefacio',                    badge: 'Prefacio',      group: 'frontmatter' },
   { type: 'PROLOGUE',          label: 'Prólogo',                     badge: 'Prólogo',       group: 'frontmatter' },
+  { type: 'PART',              label: 'Parte (página separadora)',   badge: 'Parte',         group: 'body'        },
   { type: 'CHAPTER',           label: 'Capítulo',                    badge: 'Capítulo',      group: 'body'        },
   { type: 'EPILOGUE',          label: 'Epílogo',                     badge: 'Epílogo',       group: 'backmatter'  },
   { type: 'APPENDIX',          label: 'Apéndice',                    badge: 'Apéndice',      group: 'backmatter'  },
@@ -190,6 +191,16 @@ const PRESETS: Record<SectionType, SectionEditorialPreset> = {
     defaultTextAlign: 'left',
     defaultOpeningBehavior: 'none',
     isStandalonePage: false,
+  },
+  PART: {
+    includeInToc: true,
+    startOnRightPage: true,
+    showPageNumber: false,
+    allowHeader: false,
+    allowFooter: false,
+    defaultTextAlign: 'left',
+    defaultOpeningBehavior: 'standalone',
+    isStandalonePage: true,
   },
   CHAPTER: {
     includeInToc: true,
@@ -402,6 +413,8 @@ export function sectionTypeIconPath(type: SectionType): string {
     case 'PREFACE':
     case 'PROLOGUE':
       return 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z';
+    case 'PART':
+      return 'M4 3h16v18H4zM4 17h16M8 8h8M8 11h5';
     case 'CHAPTER':
       return 'M12 3v18M6 3v18M6 12h6';
     case 'EPILOGUE':

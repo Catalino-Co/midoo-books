@@ -66,6 +66,8 @@
   import { parseComponentsConfig } from '$lib/core/editorial/components-config';
   import { calloutHtml, parseCalloutBody, parseCalloutContent } from '$lib/core/editorial/callout-html';
   import { parseTableContent, parseTableMarkdown, tableHtml } from '$lib/core/editorial/table-html';
+  import { partPageHtml, splitChapterTitleHtml } from '$lib/core/editorial/part-html';
+  import { splitLabeledTitle } from '$lib/core/editorial/section-structure';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -146,6 +148,14 @@
       page.primarySectionType ? { sectionType: page.primarySectionType } : null,
       pl.block,
     )) || fallback;
+  }
+
+  /** Título 1 «Capítulo 9 — Nombre» partido, si el libro usa ese estilo (o null). */
+  function splitTitleHtml(pl: PlacedBlock): string | null {
+    if (pl.block?.blockType !== 'HEADING_1' || componentsConfig.headings.chapterStyle !== 'split') return null;
+    const parts = splitLabeledTitle(pl.block.contentText);
+    if (!parts) return null;
+    return splitChapterTitleHtml(parts.label, parts.name, roleStyleFor(pl, bookStyles.HEADING_1), componentsConfig, settings.headingFontFamily ?? null);
   }
 
   /** Caja (o el trozo de sus partes que cae en esta página). */
@@ -235,6 +245,7 @@
 
   /** Colocación que se dibuja a sangre, sobre la hoja completa. */
   function isBleedPlacement(pl: PlacedBlock): boolean {
+    if (pl.syntheticType === 'PART') return true;
     if (!pl.block) return false;
     if (isCoverImage(pl)) return true;
     if (pl.block.blockType === 'IMAGE') {
@@ -381,7 +392,16 @@
   {:else}
     {#each bleedPlacements as pl, bi (`bleed-${pl.block?.id ?? bi}`)}
       <div class="bp-bleed" style={bleedStyle}>
-        {#if pl.block?.blockType === 'CHAPTER_OPENING'}
+        {#if pl.syntheticType === 'PART' && pl.partData}
+          <!-- Página de Parte: a sangre sobre la hoja completa (part-html.ts). -->
+          {@html partPageHtml(pl.partData, componentsConfig, {
+            sheetHeightMm: frame.pageHeightMm + bleed * 2,
+            leftMm: frame.box.leftMm + (page.side === 'left' ? bleed : 0),
+            rightMm: frame.pageWidthMm - frame.box.leftMm - frame.box.widthMm + (page.side === 'right' ? bleed : 0),
+            headingFont: settings.headingFontFamily ?? null,
+            bodyFont: baseFont,
+          })}
+        {:else if pl.block?.blockType === 'CHAPTER_OPENING'}
           {@const co = parseChapterOpeningContent(pl.block.contentJson)}
           {@const url = assetUrlFor(co.assetId)}
           <div class="co co--bleed {chapterOpeningPreviewRootClassNames(co)}" class:co--no-img={!url}>
@@ -416,7 +436,15 @@
     {/each}
 
     {#if page.editorial.headerText && !fullPage}
-      <div class="bp-running-head" style={headerStyle}>{page.editorial.headerText}</div>
+      {#if headerCfg.content === 'label-title'}
+        <!-- Etiqueta a la izquierda y título a la derecha (en pares e impares). -->
+        <div class="bp-running-head" style="{headerStyle};display:flex;justify-content:space-between;gap:6mm;text-align:left">
+          <span>{page.editorial.headerLabel ?? ''}</span>
+          <span style="text-align:right;text-transform:none;letter-spacing:0">{page.editorial.headerText}</span>
+        </div>
+      {:else}
+        <div class="bp-running-head" style={headerStyle}>{page.editorial.headerText}</div>
+      {/if}
     {/if}
 
     <div class="bp-box" class:bp-box--light={lightText} style={boxStyle}>
@@ -433,6 +461,8 @@
                 showTitle: !!pl.tocConfig?.showTitle,
                 titleText: pl.tocConfig?.titleText ?? 'Índice',
                 showDotLeaders: pl.tocConfig?.showDotLeaders ?? true,
+                labelColumn: pl.tocConfig?.labelColumn ?? false,
+                accent: componentsConfig.headings.labelColor,
               }, bookStyles)}
             {:else}
               <section class="toc">
@@ -558,8 +588,13 @@
 
         {:else if pl.block && isTextBlock(pl)}
           <div class="bp-block">
-            <!-- Markdown en línea (negrita, cursiva, código, enlaces): mismo HTML que mide el motor. -->
-            <svelte:element this={textBlockTag(pl.block.blockType)} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
+            {#if splitTitleHtml(pl)}
+              <!-- Título de capítulo partido: «CAPÍTULO 9» + nombre + filete (part-html.ts). -->
+              {@html splitTitleHtml(pl)}
+            {:else}
+              <!-- Markdown en línea (negrita, cursiva, código, enlaces): mismo HTML que mide el motor. -->
+              <svelte:element this={textBlockTag(pl.block.blockType)} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
+            {/if}
           </div>
 
         {:else if pl.block}

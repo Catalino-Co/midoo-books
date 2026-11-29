@@ -39,6 +39,22 @@ export interface ComponentsConfig {
     stripe: string | null;
     rule: string;
   };
+  /** Páginas de Parte (sección PART). */
+  parts: {
+    background: string;
+    accent: string;
+    labelColor: string;
+    titleColor: string;
+    subtitleColor: string;
+    rule: string;
+    listText: string;
+  };
+  /** Títulos de capítulo «Capítulo 9 — Nombre»: tal cual o partidos en etiqueta + nombre + filete. */
+  headings: {
+    chapterStyle: 'plain' | 'split';
+    labelColor: string;
+    ruleColor: string;
+  };
   figures: {
     numbering: FigureNumbering;
     /** «Figura», «Fig.», «Ilustración»… */
@@ -65,6 +81,11 @@ export const DEFAULT_COMPONENTS_CONFIG: ComponentsConfig = {
   callouts: DEFAULT_CALLOUTS,
   calloutOrder: Object.keys(DEFAULT_CALLOUTS),
   table: { headerBackground: '#1F3A5F', headerColor: '#FFFFFF', stripe: '#F6F8FA', rule: '#D5DEE7' },
+  parts: {
+    background: '#13243A', accent: '#E08A3C', labelColor: '#F2B880', titleColor: '#FFFFFF',
+    subtitleColor: '#B8CADB', rule: '#34506F', listText: '#E6EEF6',
+  },
+  headings: { chapterStyle: 'plain', labelColor: '#C8642A', ruleColor: '#C8642A' },
   figures: { numbering: 'none', label: 'Figura', captionStyle: 'centered', accent: '#C8642A' },
 };
 
@@ -112,6 +133,8 @@ export function parseComponentsConfig(json: string | null | undefined): Componen
   for (const k of Object.keys(callouts)) if (!order.includes(k)) order.push(k);
   const t = obj(root.table);
   const f = obj(root.figures);
+  const pt = obj(root.parts);
+  const hd = obj(root.headings);
   return {
     callouts,
     calloutOrder: order,
@@ -120,6 +143,20 @@ export function parseComponentsConfig(json: string | null | undefined): Componen
       headerColor: hex(t.headerColor, d.table.headerColor),
       stripe: hexOrNull(t.stripe, d.table.stripe),
       rule: hex(t.rule, d.table.rule),
+    },
+    parts: {
+      background: hex(pt.background, d.parts.background),
+      accent: hex(pt.accent, d.parts.accent),
+      labelColor: hex(pt.labelColor, d.parts.labelColor),
+      titleColor: hex(pt.titleColor, d.parts.titleColor),
+      subtitleColor: hex(pt.subtitleColor, d.parts.subtitleColor),
+      rule: hex(pt.rule, d.parts.rule),
+      listText: hex(pt.listText, d.parts.listText),
+    },
+    headings: {
+      chapterStyle: hd.chapterStyle === 'split' ? 'split' : 'plain',
+      labelColor: hex(hd.labelColor, d.headings.labelColor),
+      ruleColor: hex(hd.ruleColor, d.headings.ruleColor),
     },
     figures: {
       numbering: f.numbering === 'book' || f.numbering === 'chapter' || f.numbering === 'none' ? f.numbering : d.figures.numbering,

@@ -116,6 +116,9 @@
   let tocShowTitle = $state(true);
   let tocTitleText = $state('Índice');
   let tocShowDotLeaders = $state(true);
+  let tocHeadings = $state<'none' | 'marked' | 'all'>('marked');
+  let tocLabelColumn = $state(false);
+  let headerHideFirst = $state(false);
 
   let pageSizePreset = $state<PageSizePresetId>('A5');
   let pageUnit = $state<PageUnit>('mm');
@@ -175,12 +178,15 @@
       headerContent = headerCfg.content;
       headerPosition = headerCfg.position;
       headerUppercase = headerCfg.uppercase;
+      headerHideFirst = headerCfg.hideOnFirstPage;
       hyphenate = layout.hyphenate;
       hiddenTypes = parseHiddenPageNumberSectionTypes(layout.hideNumberOnSectionTypes) as SectionType[];
       const tocConfig = parseLayoutTocConfig(layout.tocConfigJson);
       tocShowTitle = tocConfig.showTitle;
       tocTitleText = tocConfig.titleText;
       tocShowDotLeaders = tocConfig.showDotLeaders;
+      tocHeadings = tocConfig.headings;
+      tocLabelColumn = tocConfig.labelColumn;
       pageSizePreset = layout.pageSizePreset;
       pageUnit = layout.pageUnit;
       pageWidth = layout.pageWidth;
@@ -259,7 +265,7 @@
           opacity: Math.min(1, Math.max(0.05, Number(bgOpacity) || 1)),
           skipFullPage: bgSkipFullPage,
         }),
-        headerConfigJson: serializeHeaderConfig({ content: headerContent, position: headerPosition, uppercase: headerUppercase }),
+        headerConfigJson: serializeHeaderConfig({ content: headerContent, position: headerPosition, uppercase: headerUppercase, hideOnFirstPage: headerHideFirst }),
         componentsConfigJson: serializeComponentsConfig(parseComponentsConfig(JSON.stringify({
           ...$state.snapshot(components),
           table: { ...$state.snapshot(components.table), stripe: tableStriped ? (components.table.stripe ?? '#F6F8FA') : null },
@@ -277,6 +283,8 @@
           showTitle: tocShowTitle,
           titleText: tocTitleText.trim() || 'Índice',
           showDotLeaders: tocShowDotLeaders,
+          headings: tocHeadings,
+          labelColumn: tocLabelColumn,
         }),
       });
       saveOk = true;
@@ -549,6 +557,13 @@
             </span>
             <input type="checkbox" bind:checked={headerUppercase} />
           </label>
+          <label class="toggle-row">
+            <span>
+              <strong>Sin cabecera en la primera página de cada sección</strong>
+              <small>La página donde abre el capítulo queda limpia.</small>
+            </span>
+            <input type="checkbox" bind:checked={headerHideFirst} />
+          </label>
         {/if}
       </section>
 
@@ -747,6 +762,22 @@
             <small>Render ligero en preview entre el título y el número de página.</small>
           </span>
           <input type="checkbox" bind:checked={tocShowDotLeaders} />
+        </label>
+        <div class="field">
+          <label for="toc-headings">Segundo nivel</label>
+          <select id="toc-headings" class="input" bind:value={tocHeadings}>
+            <option value="none">Solo capítulos y secciones</option>
+            <option value="marked">+ Títulos 2 marcados «Incluir en índice»</option>
+            <option value="all">+ todos los Títulos 2</option>
+          </select>
+          <p class="field-help">Una sección puede quedar fuera del segundo nivel (p. ej. el glosario) desde su inspector.</p>
+        </div>
+        <label class="toggle-row">
+          <span>
+            <strong>Columna de etiqueta</strong>
+            <small>«Capítulo 9» en una columna aparte y las Partes como filas destacadas.</small>
+          </span>
+          <input type="checkbox" bind:checked={tocLabelColumn} />
         </label>
       </section>
 

@@ -25,7 +25,7 @@ import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
 import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
 import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/separator-content';
 import { applyBadgeNumbering, parseVerseContent } from '$lib/core/editorial/composite-blocks';
-import { parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inline-markdown';
+import { inlinePlainText, parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inline-markdown';
 import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
 import { parseCodeConfig, parseCodeContent, type CodeConfig } from '$lib/core/editorial/code-content';
 import { codeLinesHtml } from '$lib/core/editorial/code-html';
@@ -33,6 +33,7 @@ import { calloutStyleFor, parseComponentsConfig, type ComponentsConfig } from '$
 import { parseCalloutBody, parseCalloutContent, type CalloutPart } from '$lib/core/editorial/callout-html';
 import { parseTableContent, parseTableMarkdown } from '$lib/core/editorial/table-html';
 import { applyFigureNumbering } from '$lib/core/editorial/figure-numbering';
+import { parseSectionStructure, sectionLabelParts } from '$lib/core/editorial/section-structure';
 
 // ─── Tipo agregado ────────────────────────────────────────────────────────────
 
@@ -168,13 +169,24 @@ function blocksToXhtml(
   lines.push('</head>');
   lines.push('<body>');
 
+  // Parte: página separadora con etiqueta, título y subtítulo.
+  if (section.sectionType === 'PART') {
+    const { label, name } = sectionLabelParts(section);
+    const sub = parseSectionStructure(section.settingsJson).subtitle;
+    lines.push('  <section class="part">');
+    if (label) lines.push(`    <p class="part-label">${xmlEsc(label)}</p>`);
+    lines.push(`    <h1 class="part-title">${inlineXhtml(name)}</h1>`);
+    if (sub) lines.push(`    <p class="part-sub">${inlineXhtml(sub)}</p>`);
+    lines.push('  </section>');
+  }
+
   for (const b of blocks) {
     const text = xmlEsc(b.contentText ?? '');
     // Formato en línea → <strong>/<em>/<code>/<a> (sin estilos en línea: van en main.css).
     const rich = inlineXhtml(b.contentText ?? '');
     switch (b.blockType) {
       case 'HEADING_1': lines.push(`  <h1>${rich}</h1>`); break;
-      case 'HEADING_2': lines.push(`  <h2>${rich}</h2>`); break;
+      case 'HEADING_2': lines.push(`  <h2 id="h-${xmlEsc(b.id)}">${rich}</h2>`); break;
       case 'HEADING_3': lines.push(`  <h3>${rich}</h3>`); break;
       case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
       case 'PARAGRAPH': lines.push(`  <p>${rich}</p>`); break;
@@ -379,6 +391,10 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     `table.tbl td { padding: 0.3em 0.45em; border-bottom: 1px solid ${components.table.rule}; vertical-align: top; }`,
     components.table.stripe ? `table.tbl tbody tr:nth-child(even) td { background: ${components.table.stripe}; }` : '',
     '.tbl-cap { font-size: 0.85em; opacity: 0.75; margin-top: -0.6em; }',
+    `section.part { page-break-before: always; padding: 30% 1em 0; }`,
+    `.part-label { text-transform: uppercase; letter-spacing: 0.3em; font-size: 0.8em; color: ${components.parts.accent}; text-indent: 0; }`,
+    '.part-title { font-size: 2em; margin: 0.3em 0; }',
+    '.part-sub { font-style: italic; opacity: 0.8; text-indent: 0; }',
     'ul, ol { margin: 0.4em 0 0.9em; padding-left: 1.4em; }',
     'li { margin: 0.15em 0; }',
     'ul.task-list { list-style: none; padding-left: 0.4em; }',
@@ -463,11 +479,28 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
   zip.file('OEBPS/package.opf', opf);
 
   // nav.xhtml (EPUB 3 TOC)
-  const navItems = tocSections.map((s, i) => {
+  // Índice anidado: Parte → capítulos → Títulos 2 (con ancla en el XHTML).
+  const navItems: string[] = [];
+  let inPart = false;
+  for (const s of tocSections) {
     const idx = data.sections.indexOf(s);
     const href = `content/section-${String(idx).padStart(3, '0')}.xhtml`;
-    return `      <li><a href="${href}">${xmlEsc(s.title ?? s.sectionType)}</a></li>`;
-  });
+    const title = xmlEsc(s.title ?? s.sectionType);
+    if (s.sectionType === 'PART') {
+      if (inPart) navItems.push('      </ol></li>');
+      navItems.push(`      <li><a href="${href}">${title}</a><ol>`);
+      inPart = true;
+      continue;
+    }
+    const h2 = parseSectionStructure(s.settingsJson).tocHeadings
+      ? (data.blocksBySectionId[s.id] ?? []).filter(b => b.blockType === 'HEADING_2' && b.contentText.trim())
+      : [];
+    const sub = h2.length
+      ? `<ol>${h2.map(b => `<li><a href="${href}#h-${xmlEsc(b.id)}">${xmlEsc(inlinePlainText(b.contentText.trim()))}</a></li>`).join('')}</ol>`
+      : '';
+    navItems.push(`      <li><a href="${href}">${title}</a>${sub}</li>`);
+  }
+  if (inPart) navItems.push('      </ol></li>');
   const nav = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE html>',
@@ -559,6 +592,16 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];
 
   for (const section of data.sections) {
+    if (section.sectionType === 'PART') {
+      const { label, name } = sectionLabelParts(section);
+      const sub = parseSectionStructure(section.settingsJson).subtitle;
+      children.push(new Paragraph({
+        children: [new TextRun({ text: (label ?? '').toUpperCase(), bold: true, size: 20 })],
+        pageBreakBefore: true, spacing: { before: 2400, after: 120 },
+      }));
+      children.push(new Paragraph({ children: inlineRuns(name), heading: HeadingLevel.TITLE }));
+      if (sub) children.push(new Paragraph({ children: inlineRuns(sub, { italics: true }) }));
+    }
     for (const block of data.blocksBySectionId[section.id] ?? []) {
       const text = block.contentText ?? '';
 

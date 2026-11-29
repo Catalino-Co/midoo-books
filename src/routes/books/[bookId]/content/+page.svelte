@@ -13,6 +13,7 @@
   import { CODE_VARIANTS, codeVariantLabel, parseCodeContent, serializeCodeContent, type CodeVariant } from '$lib/core/editorial/code-content';
   import { CODE_LANGUAGE_OPTIONS } from '$lib/core/editorial/code-html';
   import { parseComponentsConfig } from '$lib/core/editorial/components-config';
+  import { mergeSectionStructure, parseSectionStructure, splitLabeledTitle } from '$lib/core/editorial/section-structure';
   import { parseCalloutContent, serializeCalloutContent } from '$lib/core/editorial/callout-html';
   import { parseTableContent, parseTableMarkdown, serializeTableContent, serializeTableMarkdown } from '$lib/core/editorial/table-html';
   import { onMount }   from 'svelte';
@@ -752,6 +753,10 @@
   let insp_sIncludeToc     = $state(true);
   let insp_sStartRight     = $state(false);
   let insp_sNoBackground   = $state(false);
+  let insp_sLabel          = $state('');
+  let insp_sSubtitle       = $state('');
+  let insp_sH2StartsPage   = $state(false);
+  let insp_sTocHeadings    = $state(true);
   let insp_sLightText      = $state(false);
 
   // Bloque
@@ -1070,6 +1075,11 @@
     const deco = parseSectionDecoration(s);
     insp_sNoBackground = deco.background === 'none';
     insp_sLightText    = deco.textTone === 'light';
+    const st = parseSectionStructure(s.settingsJson);
+    insp_sLabel        = st.label;
+    insp_sSubtitle     = st.subtitle;
+    insp_sH2StartsPage = st.h2StartsPage;
+    insp_sTocHeadings  = st.tocHeadings;
     resetInspectorDirty();
   }
 
@@ -1204,9 +1214,12 @@
         sectionType:     insp_sType,
         includeInToc:    insp_sIncludeToc,
         startOnRightPage: insp_sStartRight,
-        settingsJson:    mergeSectionDecoration(
-          sections.find(s => s.id === selectedSectionId)?.settingsJson ?? null,
-          { background: insp_sNoBackground ? 'none' : 'inherit', textTone: insp_sLightText ? 'light' : 'default' },
+        settingsJson:    mergeSectionStructure(
+          mergeSectionDecoration(
+            sections.find(s => s.id === selectedSectionId)?.settingsJson ?? null,
+            { background: insp_sNoBackground ? 'none' : 'inherit', textTone: insp_sLightText ? 'light' : 'default' },
+          ),
+          { label: insp_sLabel, subtitle: insp_sSubtitle, h2StartsPage: insp_sH2StartsPage, tocHeadings: insp_sTocHeadings },
         ),
       });
       if (updated) {
@@ -2891,6 +2904,41 @@
               onchange={() => { markInspectorDirty(); onInspectorBlur(); }}
             />
           </div>
+
+          <div class="insp-field">
+            <label class="insp-label" for="is-label">Etiqueta</label>
+            <input id="is-label" class="insp-input" type="text" bind:value={insp_sLabel}
+              oninput={markInspectorDirty} onblur={onInspectorBlur}
+              placeholder={splitLabeledTitle(insp_sTitle)?.label ?? 'Capítulo 9, Anexo C, Parte I…'} />
+            <span class="insp-hint">Va en el índice, en la cabecera y en las páginas de Parte. Vacío = se toma del título si empieza por «Capítulo 9 — …».</span>
+          </div>
+
+          {#if insp_sType === 'PART'}
+            <div class="insp-field">
+              <label class="insp-label" for="is-sub">Subtítulo de la Parte</label>
+              <textarea id="is-sub" class="insp-textarea" rows={2} bind:value={insp_sSubtitle}
+                oninput={markInspectorDirty} onblur={onInspectorBlur}
+                placeholder="Una frase bajo el título"></textarea>
+              <span class="insp-hint">La página de Parte lista sola los capítulos que contiene, hasta la siguiente Parte.</span>
+            </div>
+          {:else}
+            <div class="insp-field insp-field--inline">
+              <label class="insp-label insp-label--inline" for="is-h2page">
+                Cada Título 2 en página nueva
+                <span class="insp-hint">Útil en solucionarios: un ejercicio por página.</span>
+              </label>
+              <input id="is-h2page" type="checkbox" class="insp-checkbox" bind:checked={insp_sH2StartsPage}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }} />
+            </div>
+            <div class="insp-field insp-field--inline">
+              <label class="insp-label insp-label--inline" for="is-toch2">
+                Títulos 2 en el índice
+                <span class="insp-hint">Desactívalo en secciones como el glosario.</span>
+              </label>
+              <input id="is-toch2" type="checkbox" class="insp-checkbox" bind:checked={insp_sTocHeadings}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }} />
+            </div>
+          {/if}
 
           <div class="insp-field insp-field--inline">
             <label class="insp-label insp-label--inline" for="is-nobg">

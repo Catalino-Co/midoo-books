@@ -15,9 +15,10 @@
 import { ipcMain, dialog, BrowserWindow } from 'electron';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
-import { BlockRepo, ExportRepo } from '../../database/repositories/index';
+import { BlockRepo, BookRepo, ExportRepo } from '../../database/repositories/index';
 import { uiUrl } from '../../main/ui-origin';
 import { exportReadyTimeoutMs } from '../../lib/export-timeout';
+import { applyPdfMetadata } from '../../lib/pdf-metadata';
 import type { CreateExportJobInput, UpdateExportJobInput } from '../../../src/lib/core/domain/export';
 
 // ─── Tipo de opciones de render PDF ──────────────────────────────────────────
@@ -92,14 +93,33 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     win.show();
     await new Promise<void>(res => setTimeout(res, 200));
 
-    return await win.webContents.printToPDF({
+    const raw = await win.webContents.printToPDF({
       // El tamaño lo dicta @page { size: <ancho>mm <alto>mm } de /export-render.
       // Sin preferCSSPageSize, Chromium ignora @page y usa Carta (612×792 pt).
       preferCSSPageSize: true,
       // Márgenes en pulgadas (Electron ≥ 21); los márgenes del libro van en el HTML.
       margins:           { top: 0, bottom: 0, left: 0, right: 0 },
       printBackground:   true,
+      // Marcadores del PDF a partir de los títulos (h1 Parte/Capítulo, h2, h3…).
+      // Chromium los arma desde la estructura etiquetada del documento.
+      generateTaggedPDF:       true,
+      generateDocumentOutline: true,
     });
+    // Metadatos del libro (autor, asunto, idioma…): Chromium solo pone el título.
+    try {
+      const book = BookRepo.getBookById(bookId);
+      if (!book) return raw;
+      const enriched = await applyPdfMetadata(raw, {
+        title: book.subtitle?.trim() ? `${book.title} — ${book.subtitle}` : book.title,
+        author: book.authorName,
+        subject: book.description || book.subtitle,
+        language: book.languageCode,
+      });
+      return Buffer.from(enriched);
+    } catch (err) {
+      console.warn('[PDF] No se pudieron escribir los metadatos:', err);
+      return raw;
+    }
   } finally {
     if (!win.isDestroyed()) win.destroy();
   }

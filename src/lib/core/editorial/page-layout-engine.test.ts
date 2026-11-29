@@ -263,3 +263,26 @@ describe('Caja y Tabla', () => {
     expect(pls[0]!.calloutRange).toEqual({ start: 0, end: 3 });
   });
 });
+
+describe('estructura: Partes y reglas por sección', () => {
+  const s = settings();
+  it('una Parte ocupa su página completa y lista sus capítulos', () => {
+    const part = { ...chapter('p1'), sectionType: 'PART', title: 'Parte I — Criterio', orderIndex: 0 } as DocumentSection;
+    const c1 = { ...chapter('c1'), title: 'Capítulo 1 — Anatomía', orderIndex: 1 } as DocumentSection;
+    const r = buildPaginatedLayout({
+      bookId: 'book-1', bookTitle: 'Prueba', layoutSettings: s, sections: [part, c1],
+      blocksBySectionId: { p1: [], c1: [block('c1', 'PARAGRAPH', { contentText: 'Hola' })] }, assetDimensionsById: {},
+    });
+    const partPage = r.pages.find(p => p.placements.some(pl => pl.syntheticType === 'PART'))!;
+    expect(partPage.placements.length).toBe(1);
+    expect(partPage.placements[0]!.fullPageComposition).toBe(true);
+    expect(partPage.placements[0]!.partData!.chapters).toEqual([{ label: 'Capítulo 1', name: 'Anatomía' }]);
+  });
+  it('h2StartsPage: cada Título 2 abre página', () => {
+    const sec = { ...chapter('s-1'), settingsJson: '{"h2StartsPage":true}' } as DocumentSection;
+    const blocks = [block('s-1', 'HEADING_2', { contentText: 'Reto 1' }), block('s-1', 'PARAGRAPH', { contentText: 'a' }), block('s-1', 'HEADING_2', { contentText: 'Reto 2' })];
+    const r = buildPaginatedLayout({ ...snapshot(blocks, s), sections: [sec] });
+    const pageOf = (id: string) => r.pages.findIndex(p => p.placements.some(pl => pl.block?.id === id));
+    expect(pageOf(blocks[2]!.id)).toBe(pageOf(blocks[0]!.id) + 1);
+  });
+});

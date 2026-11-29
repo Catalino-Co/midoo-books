@@ -14,7 +14,7 @@ export type FolioStyle = (typeof FOLIO_STYLES)[number];
 export const FURNITURE_POSITIONS = ['center', 'outside'] as const;
 export type FurniturePosition = (typeof FURNITURE_POSITIONS)[number];
 
-export const HEADER_CONTENTS = ['section', 'book', 'alternate'] as const;
+export const HEADER_CONTENTS = ['section', 'book', 'alternate', 'label-title'] as const;
 export type HeaderContent = (typeof HEADER_CONTENTS)[number];
 
 export interface FooterConfig {
@@ -36,10 +36,12 @@ export interface HeaderConfig {
   position: FurniturePosition;
   /** Versalitas/mayúsculas espaciadas, típico de titulillos. */
   uppercase: boolean;
+  /** Sin cabecera en la primera página de cada sección (apertura de capítulo). */
+  hideOnFirstPage: boolean;
 }
 
 export const DEFAULT_FOOTER_CONFIG: FooterConfig = { folioStyle: 'plain', position: 'center', ornament: 'none' };
-export const DEFAULT_HEADER_CONFIG: HeaderConfig = { content: 'section', position: 'center', uppercase: true };
+export const DEFAULT_HEADER_CONFIG: HeaderConfig = { content: 'section', position: 'center', uppercase: true, hideOnFirstPage: false };
 
 function pick<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
   return typeof v === 'string' && (allowed as readonly string[]).includes(v) ? v as T : fallback;
@@ -70,6 +72,7 @@ export function parseHeaderConfig(json: string | null | undefined): HeaderConfig
     content:   pick(o.content, HEADER_CONTENTS, DEFAULT_HEADER_CONFIG.content),
     position:  pick(o.position, FURNITURE_POSITIONS, DEFAULT_HEADER_CONFIG.position),
     uppercase: typeof o.uppercase === 'boolean' ? o.uppercase : DEFAULT_HEADER_CONFIG.uppercase,
+    hideOnFirstPage: typeof o.hideOnFirstPage === 'boolean' ? o.hideOnFirstPage : DEFAULT_HEADER_CONFIG.hideOnFirstPage,
   };
 }
 
@@ -78,7 +81,7 @@ export function serializeFooterConfig(c: FooterConfig): string {
 }
 
 export function serializeHeaderConfig(c: HeaderConfig): string {
-  return JSON.stringify({ content: c.content, position: c.position, uppercase: c.uppercase });
+  return JSON.stringify({ content: c.content, position: c.position, uppercase: c.uppercase, hideOnFirstPage: c.hideOnFirstPage });
 }
 
 /** «7» → «— 7 —», «· 7 ·», «[ 7 ]». Usa espacios finos para que no se separen. */
@@ -104,6 +107,7 @@ export function headerContentLabel(c: HeaderContent): string {
   switch (c) {
     case 'book':      return 'Título del libro';
     case 'alternate': return 'Alternado: libro en pares, capítulo en impares';
+    case 'label-title': return 'Etiqueta a un lado y título al otro («CAPÍTULO 9 · Índices con criterio»)';
     default:          return 'Título del capítulo o sección';
   }
 }

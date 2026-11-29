@@ -228,8 +228,10 @@ BookProject
 
 ### Tipos de sección (`SectionType`)
 `COVER`, `BACK_COVER`, `BLANK`, `TITLE_PAGE`, `CREDITS`, `RIGHTS`, `DEDICATION`,
-`TOC`, `PREFACE`, `PROLOGUE`, `CHAPTER`, `EPILOGUE`, `APPENDIX`, `AUTHOR_NOTE`,
+`TOC`, `PREFACE`, `PROLOGUE`, `PART`, `CHAPTER`, `EPILOGUE`, `APPENDIX`, `AUTHOR_NOTE`,
 `BIBLIOGRAPHY`, `INDEX_ANALYTICAL`, `COLOPHON`, `SPECIAL`
+
+`PART` es una página separadora a sangre (etiqueta, título, subtítulo y lista de los capítulos que agrupa hasta la siguiente Parte); sus bloques no se componen. Colores en `components_config_json.parts`.
 
 ### Tipos de bloque (`BlockType`)
 | Tipo | Descripción | Superficie de edición |
@@ -269,11 +271,15 @@ Las reglas de énfasis son las de CommonMark simplificadas (`_` no actúa entre 
 - Tabla: columnas de ancho fijo calculado con el contenido de toda la tabla (`table-layout: fixed`), así cada trozo partido mide lo mismo; cabecera repetida; compacta (letra al 92 %) con 4 columnas o más; rol `TABLE`.
 - Figuras: «Figura 9.1 — pie» (o «Figura 1») numerado en orden de lectura sobre una copia de los bloques, como «Día {n}»; también en EPUB y DOCX. El número de capítulo sale del título («Capítulo 9 — …», «Anexo B — …»).
 
+### Estructura de sección (`section-structure.ts`, `part-html.ts`)
+- `DocumentSection.settingsJson` guarda, junto a los ajustes de `page-decoration.ts`: `label` («Capítulo 9», «Anexo C»; vacío = se deduce de «Capítulo 9 — Nombre» con `splitLabeledTitle`), `subtitle` (Partes), `h2StartsPage` (cada Título 2 en página nueva: solucionarios) y `tocHeadings` (false = sus Títulos 2 no van al índice). Inspector de sección en Contenido.
+- Título de capítulo partido (`components_config_json.headings.chapterStyle = 'split'`): «CAPÍTULO 9» pequeño en color de acento, nombre debajo y filete. `splitChapterTitleHtml` lo pinta y el motor lo mide con el mismo HTML.
+
 ### Importación de Markdown (`markdown-to-blocks.ts`, `markdown-book-import.ts`)
 - Lexer de `marked`. `#`–`####` → Título 1–4 (sin atributos de pandoc `{…}`); párrafos con su formato en línea; listas → `LIST`; `>` → Cita; `---` → Separador; `[[PAGE_BREAK]]` y `<!-- pagebreak -->` → Salto; `<center>` → Línea centrada.
 - Cajas de pandoc `::: tipo … :::` → bloque Caja de ese tipo (el cuerpo se guarda en Markdown); `::: nivel` → Etiqueta en píldora.
 - Código → bloque Código: ```sql, ```{.sql .norun}, ```{.sql .error}; ```text / ```console → salida. Tablas → bloque Tabla.
-- Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano.
+- Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano. «Parte I — …» crea una sección `PART` (su primer párrafo pasa a subtítulo); «Anexo» → `APPENDIX`. Opción «Añadir el título como Título 1» (por defecto sí): cada sección de texto empieza con su título como bloque.
 
 ### Esquema SQLite (tablas activas)
 
@@ -355,6 +361,8 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 
 ### Reglas especiales de paginación
 - `PAGE_BREAK` → nueva página inmediata
+- Sección `PART` → una página de composición completa (`syntheticType: 'PART'`, `partData`), sin cabecera ni folio
+- Título 2 en una sección con `h2StartsPage` → empieza página nueva (salvo que ya esté arriba)
 - `CHAPTER_OPENING`, `TITLE_PAGE` → página dedicada (nueva página antes y después)
 - `IMAGE` con `fillPage: true` → página dedicada (ocupa la caja de texto)
 - `IMAGE` en sección `COVER` o `BACK_COVER` → fondo a sangre de la página (`coverBackdrop`, 0 unidades de flujo): los textos de la sección se componen encima
@@ -373,7 +381,11 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 
 ### Cabecera y folio (`page-furniture.ts`)
 - `footerConfigJson`: `folioStyle` (`plain` 7 · `dashes` — 7 — · `dots` · 7 · · `brackets` [ 7 ]) y `position` (`center` | `outside`).
-- `headerConfigJson`: `content` (`section` | `book` | `alternate`: libro en pares, capítulo en impares), `position`, `uppercase`.
+- `headerConfigJson`: `content` (`section` | `book` | `alternate`: libro en pares, capítulo en impares | `label-title`: etiqueta de la sección a un lado y nombre al otro, «ANEXO A | Solucionario de retos»), `position`, `uppercase`, `hideOnFirstPage` (sin cabecera en la primera página de cada sección).
+
+### Índice (`toc-generation.ts`, `toc-html.ts`)
+- Tres niveles: Partes (versalitas en color de acento con filete), secciones y Títulos 2. `tocConfigJson.headings` = `none` | `marked` (solo los bloques con «Incluir en índice») | `all`; la sección puede excluir los suyos (`tocHeadings`). `labelColumn` pone «Capítulo 9» en una columna propia y el nombre alineado al lado (si ocupa dos renglones, el segundo sigue alineado).
+- Se mide con el mismo HTML que se pinta; el número de página de cada Título 2 sale de la colocación de su bloque.
 - `footerConfigJson.ornament` (`none` | `laurel` | `flourish` | `diamond` | `asterism` | `dots`): ornamento centrado en el pie de cada página de texto (no en portada, contraportada ni blancos). Con folio, el número baja bajo el ornamento. Va en `PageEditorialFrame.footerOrnament`.
 - No se dibujan en páginas de composición completa (aperturas, imágenes a página completa, portada).
 
@@ -399,7 +411,7 @@ Con `bleedMm` > 0 y formato `print`, cada hoja del PDF mide `ancho + sangrado` �
 |---|---|---|
 | **PDF Pantalla** | `printToPDF` + BrowserWindow oculto | Dimensiones configuradas por CSS `@page`, RGB, optimizado para pantalla |
 | **PDF Impresión** | `printToPDF` + BrowserWindow oculto | Mismo motor, orientado a formato físico del libro |
-| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. TOC navegable, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
+| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
 | **DOCX** | `docx` | Word compatible. Estilos de párrafo, headings, imágenes embebidas |
 | **Markdown** | Serialización pura JS | Frontmatter YAML, un archivo con todas las secciones |
 
@@ -413,8 +425,12 @@ exportPdf(bookId, format)
         (layout pintado + fuentes cargadas + imágenes decodificadas + guiones blandos sin usar quitados;
          límite = 60 s + 25 ms por bloque, máx. 15 min — electron/lib/export-timeout.ts)
       → win.show() off-screen (activa GPU compositor)
-      → printToPDF({ preferCSSPageSize: true, margins: 0, printBackground: true })
-        (sin preferCSSPageSize Chromium ignora @page y saca tamaño Carta)
+      → printToPDF({ preferCSSPageSize: true, margins: 0, printBackground: true,
+                    generateTaggedPDF: true, generateDocumentOutline: true })
+        (sin preferCSSPageSize Chromium ignora @page y saca tamaño Carta;
+         el panel de marcadores sale de los h1–h6 y necesita el PDF etiquetado: ~+5 s y +2 MB en 650 pp)
+      → applyPdfMetadata (pdf-lib, electron/lib/pdf-metadata.ts): título, autor, tema,
+        palabras clave, idioma del catálogo, Creator «MIDOO Books»; si falla se guarda el PDF tal cual
       → win.destroy() en finally
   → IPC exports:saveFile (dialog nativo)
   → updateExportJob (status: completed, outputPath)

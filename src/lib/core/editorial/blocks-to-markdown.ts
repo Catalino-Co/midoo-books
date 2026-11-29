@@ -18,6 +18,7 @@
 import { fenceInfoForCode, parseCodeContent } from './code-content';
 import { parseCalloutContent } from './callout-html';
 import { parseTableContent } from './table-html';
+import { parseSectionStructure } from './section-structure';
 import type { DocumentBlock } from '$lib/core/domain/block';
 import { parseVerseContent } from './composite-blocks';
 import type { DocumentSection } from '$lib/core/domain/section';
@@ -130,6 +131,12 @@ export function sectionToMarkdown(
   lines.push(`<!-- section: ${section.sectionType} id:${section.id} -->`);
   if (section.title) lines.push(`<!-- title: ${section.title} -->`);
   lines.push('');
+  if (section.sectionType === 'PART') {
+    // Parte: título y subtítulo (al reimportar, «# Parte I — …» vuelve a ser una Parte).
+    lines.push(`# ${section.title}`, '');
+    const sub = parseSectionStructure(section.settingsJson).subtitle;
+    if (sub) lines.push(`*${sub}*`, '');
+  }
 
   for (const block of blocks) {
     const md = blockToMarkdown(block);

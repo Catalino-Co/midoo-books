@@ -45,6 +45,10 @@ export function inferSectionTypeFromTitle(rawTitle: string): SectionType {
   if (key === 'bibliografia') return 'BIBLIOGRAPHY';
   if (key === 'colofon') return 'COLOPHON';
   if (key === 'apendice' || key.startsWith('apendice ')) return 'APPENDIX';
+  if (key === 'anexo' || key.startsWith('anexo ')) return 'APPENDIX';
+
+  // «Parte I — …», «Parte 2: …», «Part III»
+  if (/^part(e)?\s+([ivxlc]+|\d+)\b/u.test(key)) return 'PART';
 
   if (key.startsWith('capitulo ') || key.startsWith('capítulo ')) {
     return 'CHAPTER';

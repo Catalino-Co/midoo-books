@@ -55,6 +55,8 @@
   let text = $state('');
   let modeSection = $state<MarkdownImportMode>('append');
   let modeBook = $state<MarkdownBookImportMode>('append');
+  /** Añadir el título de cada sección como Título 1 visible. */
+  let titleBlocks = $state(true);
   let localError = $state<string | null>(null);
   let busy = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -95,7 +97,7 @@
     if (!text.trim()) return null;
     const v = validateMarkdownBookForImport(text);
     if (!v.ok) return null;
-    const drafts = parseMarkdownBookToSectionDrafts(text);
+    const drafts = parseMarkdownBookToSectionDrafts(text, { titleBlocks });
     if (drafts.length === 0) return null;
     return buildMarkdownBookImportPreview(drafts);
   });
@@ -198,7 +200,7 @@
     localError = null;
     try {
       const current = await listSections(bookId);
-      await importMarkdownBook(bookId, text, modeBook, current);
+      await importMarkdownBook(bookId, text, modeBook, current, { titleBlocks });
       open = false;
       await onImportedBook?.({ sectionCount: drafts.length, blockCount: totalBlocks, mode: modeBook });
     } catch (e) {
@@ -324,6 +326,10 @@
             <label class="mdu-radio">
               <input type="radio" name="mdu-mb" value="replace" bind:group={modeBook} disabled={busy} />
               <span>Reemplazar todas las secciones actuales</span>
+            </label>
+            <label class="mdu-radio">
+              <input type="checkbox" bind:checked={titleBlocks} disabled={busy} />
+              <span>Mostrar el título de cada sección en la página (Título 1). Las secciones «Parte I — …» se convierten en páginas de Parte.</span>
             </label>
           </div>
         {/if}
