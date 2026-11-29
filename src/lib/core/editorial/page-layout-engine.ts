@@ -47,7 +47,7 @@ import {
   resolveTocConfig,
 } from './toc-generation';
 import type { TocConfig, TocEntry } from './toc-model';
-import { tocChunkHtml, tocRowHtml, TOC_ROW_GAP_PX, TOC_TITLE_GAP_PX } from './toc-html';
+import { tocChunkHtml, tocRowGapPx, tocRowHtml, tocRowKind, TOC_TITLE_GAP_PX } from './toc-html';
 import { parseListMarkdown, type ListItem } from './list-model';
 import { listItemAloneHtml, listItemGapPx, listMarginsPx } from './list-html';
 import { hasInlineMarkup, inlinePlainText, sliceInline } from './inline-markdown';
@@ -59,7 +59,7 @@ import { calloutHtml, calloutPartGapPx, parseCalloutBody, parseCalloutContent } 
 import { parseTableContent, parseTableMarkdown, tableHtml } from './table-html';
 import { applyFigureNumbering } from './figure-numbering';
 import { imageCaptionCss } from './block-render-css';
-import { parseSectionStructure, sectionLabelParts, splitLabeledTitle } from './section-structure';
+import { parseSectionStructure, sectionLabelParts, splitLabeledTitle, splitTitleParts } from './section-structure';
 import { splitChapterTitleHtml, type PartPageData } from './part-html';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
@@ -1155,7 +1155,7 @@ class Paginator {
       let height = showTitle ? titleUnits + TOC_TITLE_GAP_PX : 0;
       let count = 0;
       while (index + count < tocEntries.length) {
-        const add = rowUnits[index + count] + (count > 0 ? TOC_ROW_GAP_PX : 0);
+        const add = rowUnits[index + count] + (count > 0 ? tocRowGapPx(tocRowKind(tocEntries[index + count]!)) : 0);
         if (height + add > avail) break;
         height += add;
         count++;
@@ -1342,7 +1342,7 @@ class Paginator {
     if (block.blockType !== 'HEADING_1') return null;
     const cfg = this.componentsConfig();
     if (cfg.headings.chapterStyle !== 'split') return null;
-    const parts = splitLabeledTitle(block.contentText);
+    const parts = splitTitleParts(block, section.sectionType);
     if (!parts) return null;
     const style = this.effectiveStyle(section, block) ?? this.bookStyles.HEADING_1;
     return splitChapterTitleHtml(parts.label, parts.name, style, cfg, this.layoutSettings.headingFontFamily ?? null);

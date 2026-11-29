@@ -50,6 +50,10 @@ Si arrancas `npm run dev:electron` sin Vite, la ventana carga el build estático
 
 > **Al cambiar de sistema (Windows ↔ macOS)** ejecuta `npm ci`: `node_modules/` trae binarios nativos de la plataforma donde se instaló. Detalles y cómo llevar tus libros a otro equipo en [DEVELOPMENT.md](DEVELOPMENT.md).
 
+## Importar un proyecto de libro
+
+Biblioteca → **Importar proyecto…** importa una carpeta con Markdown y un `libro.yaml` (orden, Partes, portada, fuentes y diagramas) como libro nuevo con la plantilla «Libro técnico». El formato del manifiesto está en [ARCHITECTURE.md](ARCHITECTURE.md#importar-proyecto-libroyaml--project-manifestts-project-readerts-project-importts).
+
 ## Scripts
 
 | Script | Qué hace |

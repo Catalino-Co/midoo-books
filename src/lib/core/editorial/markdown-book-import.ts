@@ -35,6 +35,8 @@ export interface MarkdownBookImportOptions {
    * la sección ya empieza con un Título 1.
    */
   titleBlocks?: boolean;
+  /** Conservar `<!-- DIAGRAMA: … -->` (importador de proyecto). */
+  keepDiagramHints?: boolean;
 }
 
 const NO_TITLE_BLOCK = new Set<SectionType>(['COVER', 'BACK_COVER', 'BLANK', 'TOC', 'PART', 'TITLE_PAGE']);
@@ -139,7 +141,7 @@ export function parseMarkdownBookToSectionDrafts(
   const segments = segmentMarkdownBookByH1(source);
   return segments.map(seg => {
     const sectionType = inferSectionTypeFromTitle(seg.title);
-    let blockDrafts = parseMarkdownToBlockDrafts(seg.body);
+    let blockDrafts = parseMarkdownToBlockDrafts(seg.body, { keepDiagramHints: options.keepDiagramHints });
     let settingsJson: string | null = null;
     if (sectionType === 'PART') {
       // Parte: el primer párrafo es el subtítulo; la página se compone sola.

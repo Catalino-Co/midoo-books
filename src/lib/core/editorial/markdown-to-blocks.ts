@@ -19,6 +19,17 @@ export interface MarkdownBlockDraft {
   blockType: BlockType;
   contentText: string;
   contentJson?: string | null;
+  metadataJson?: string | null;
+  /**
+   * Comentario `<!-- DIAGRAMA: … -->` (solo con `keepDiagramHints`): el importador de
+   * proyecto lo cambia por la imagen de diagramas.json o lo descarta con un aviso.
+   */
+  diagramHint?: string;
+}
+
+export interface MarkdownToBlocksOptions {
+  /** Conservar `<!-- DIAGRAMA: … -->` como borradores IMAGE con `diagramHint`. */
+  keepDiagramHints?: boolean;
 }
 
 export interface MarkdownImportPreview {
@@ -97,7 +108,7 @@ function listTokenToItems(list: Tokens.List, level: number, out: ListItem[]): vo
   }
 }
 
-function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[]): void {
+function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[], opts: MarkdownToBlocksOptions = {}): void {
   for (const t of tokens) {
     switch (t.type) {
       case 'heading': {
@@ -166,7 +177,11 @@ function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[]): void {
         if (/^<!--\s*(pagebreak|page-break|PAGE_BREAK)\s*-->$/i.test(raw)) out.push({ blockType: 'PAGE_BREAK', contentText: '' });
         const center = raw.match(/^<center>([\s\S]*)<\/center>$/i);
         if (center) out.push({ blockType: 'CENTERED_PHRASE', contentText: center[1]!.trim() });
-        // Otros comentarios (<!-- test:… -->, <!-- DIAGRAMA: … -->) se ignoran aquí.
+        const diagram = raw.match(/^<!--\s*DIAGRAMA\s*:([\s\S]*?)-->$/i);
+        if (diagram && opts.keepDiagramHints) {
+          out.push({ blockType: 'IMAGE', contentText: '', diagramHint: diagram[1]!.replace(/\s+/g, ' ').trim() });
+        }
+        // Otros comentarios (<!-- test:… -->) se ignoran.
         break;
       }
       case 'space':
@@ -220,13 +235,13 @@ function splitFencedDivs(source: string): { kind: string | null; body: string }[
  *   - ::: tipo … ::: → bloque Caja de ese tipo; ::: nivel → Etiqueta en píldora.
  * No crea secciones: todo el contenido pertenece a la sección actual.
  */
-export function parseMarkdownToBlockDrafts(source: string): MarkdownBlockDraft[] {
+export function parseMarkdownToBlockDrafts(source: string, opts: MarkdownToBlocksOptions = {}): MarkdownBlockDraft[] {
   const normalized = source.replace(/\r\n/g, '\n')
     .replace(/<!--\s*test:[^>]*-->\s*\n?/g, '');
   const out: MarkdownBlockDraft[] = [];
   for (const chunk of splitFencedDivs(normalized)) {
     const drafts: MarkdownBlockDraft[] = [];
-    tokensToDrafts(marked.lexer(chunk.body) as MdToken[], drafts);
+    tokensToDrafts(marked.lexer(chunk.body) as MdToken[], drafts, opts);
     if (chunk.kind === null) { out.push(...drafts); continue; }
     if (chunk.kind === 'nivel') {
       const text = drafts.map(d => d.contentText).filter(Boolean).join(' ');

@@ -13,6 +13,9 @@
   let languageCode = $state('es');
   let status      = $state<BookStatus>('draft');
   let templateId  = $state<BookTemplateId>('blank');
+  let templateFormat = $state('');
+  $effect(() => { void templateId; templateFormat = ''; });
+  let formats = $derived(BOOK_TEMPLATES.find(t => t.id === templateId)?.formats ?? []);
 
   let saving  = $state(false);
   let error   = $state<string | null>(null);
@@ -41,7 +44,7 @@
           title: title.trim(),
           subtitle: subtitle.trim(),
           author: authorName.trim(),
-        });
+        }, { format: templateFormat || formats[0]?.id });
         goto(`/books/${book.id}/preview`, { replaceState: true });
         return;
       }
@@ -182,6 +185,14 @@
               </label>
             {/each}
           </div>
+          {#if formats.length}
+            <label class="tpl-format">
+              <span class="field-label">Formato</span>
+              <select class="input" bind:value={templateFormat} disabled={saving}>
+                {#each formats as f, i (f.id)}<option value={i === 0 ? '' : f.id}>{f.label}</option>{/each}
+              </select>
+            </label>
+          {/if}
           {#if templateId !== 'blank'}
             <p class="tpl-note">Crea el diseño y unas páginas de ejemplo (portada, créditos, capítulos…) que puedes editar o borrar. Al terminar se abre la vista previa.</p>
           {/if}
@@ -414,5 +425,6 @@
   .tpl-name { font-weight: 600; font-size: 13px; }
   .tpl-desc { font-size: 11.5px; line-height: 1.4; opacity: 0.7; }
   .tpl-note { margin: 8px 0 0; font-size: 12px; opacity: 0.7; }
+  .tpl-format { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-width: 420px; }
   @media (max-width: 720px) { .tpl-grid { grid-template-columns: 1fr; } }
 </style>

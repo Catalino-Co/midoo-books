@@ -281,6 +281,44 @@ Las reglas de énfasis son las de CommonMark simplificadas (`_` no actúa entre 
 - Código → bloque Código: ```sql, ```{.sql .norun}, ```{.sql .error}; ```text / ```console → salida. Tablas → bloque Tabla.
 - Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano. «Parte I — …» crea una sección `PART` (su primer párrafo pasa a subtítulo); «Anexo» → `APPENDIX`. Opción «Añadir el título como Título 1» (por defecto sí): cada sección de texto empieza con su título como bloque.
 
+### Importar proyecto (`libro.yaml`) — `project-manifest.ts`, `project-reader.ts`, `project-import.ts`
+Biblioteca → «Importar proyecto…» (solo escritorio). Un proyecto es una carpeta con los Markdown del libro y un `libro.yaml` que dice el orden (lo que en una herramienta de autor suele estar fijo en un script):
+
+```yaml
+titulo: PostgreSQL Functions
+subtitulo: Guía Profesional de Diseño y Performance
+lema: Cómo escribir funciones que escalan…   # descripción del libro
+autor: Junior C. Rodríguez V.
+idioma: es
+plantilla: tecnico          # tecnico | ninguna
+formato: 7x10               # 7x10 | 6x9 | a5 (se puede cambiar al importar)
+fuentes: tools/fonts        # opcional; no duplica las que trae la plantilla
+diagramas: diagrams/diagramas.json   # [{ match, svg, caption }] para <!-- DIAGRAMA: … -->
+portada: { imagen: tools/portada.svg, antetitulo: …, edicion: … }
+contenido:
+  - portada
+  - legal: extras/legal.md                   # letra pequeña anclada al pie
+  - indice
+  - archivo: front/01-como-leer.md
+    tipo: prefacio                           # capitulo, anexo, prologo, prefacio, autor…
+  - parte: I                                 # → «Parte I»; o un texto («Material de apoyo»)
+    titulo: Criterio y diseño
+    subtitulo: Antes de escribir funciones…
+  - archivo: capitulos/01-*.md               # * y ? en el nombre del archivo
+  - titulo: Anexo A — Solucionario de retos  # varios archivos en una sección
+    intro: Aquí están mis soluciones…
+    archivos: anexos/A-solucionario/reto-*.md
+    cadaH2EnPagina: true
+  - archivo: anexos/E-glosario.md
+    h2EnIndice: false
+```
+
+- **Main** (`electron/lib/project-reader.ts`, IPC `projects:pick` / `projects:reload`): diálogo de carpeta, YAML con `js-yaml`, patrones en orden natural, solo dentro de la carpeta (`..` y rutas absolutas se rechazan). Devuelve un `ProjectBundle` con los textos, diagramas, fuentes (`latin` antes que `latin-ext`), portada, errores y avisos.
+- **Renderer**: `buildProjectSections()` convierte el bundle en secciones y bloques (pura, con pruebas); `project-import.service.ts` crea el libro, aplica la plantilla y su formato, importa fuentes (sin duplicar familia/peso/estilo: `importFontIfNew`), diagramas y portada (también `book.coverAssetId`) y guarda todo. Las secciones no fuerzan página derecha (como el libro de referencia).
+- `<!-- DIAGRAMA: … -->` → bloque Imagen cuyo pie sale de `diagramas.json`; con la plantilla técnica se quita «Figura 9.1 — » del pie porque la numeración es automática. Sin mapa → aviso.
+- El diálogo (`ProjectImportDialog.svelte`) muestra secciones, recursos y avisos (tipos de caja sin estilo, renglones de código de más de 90 caracteres, archivos que faltan) antes de importar; «Volver a leer» relee la carpeta tras corregir el YAML.
+- PostgreSQL Functions (42 archivos, 4.093 bloques) se importa en ~2 s.
+
 ### Esquema SQLite (tablas activas)
 
 | Tabla | Descripción |
@@ -396,6 +434,9 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 
 ### Plantillas (`book-templates.ts`)
 - «Novela ilustrada» y «Devocional»: maqueta + estilos (`layout()`) y esqueleto de secciones/bloques (`scaffold()`). `book-templates.service.ts` las aplica con los servicios normales: al crear un libro (diseño + contenido) o desde Maqueta (solo diseño).
+- «Libro técnico» (`technicalLayout(format)`): el diseño de PostgreSQL Functions — Source Serif 4 / Inter / JetBrains Mono, código oscuro, 9 tipos de caja («EN LA PLANTA»), títulos partidos con filete, índice de dos niveles con columna de etiqueta, cabecera «etiqueta | título» sin la primera página, figuras numeradas por capítulo, píldora de nivel petróleo. **Familias de formato** (`formats`): 7 × 10 in (márgenes de la referencia), 6 × 9 in y A5 (márgenes espejo); los cuerpos se escalan con el del texto (10,3 / 9,8 / 9,5 pt). El formato se elige al crear el libro, al aplicar el diseño en Maqueta o al importar un proyecto.
+- **Fuentes de plantilla** (`fonts`): archivos de `content/fonts/` (OFL, con sus licencias; van en `extraResources`). `templates:importFonts` los añade al libro sin duplicar.
+- Con el estilo de títulos «partido», un Título 1 sin etiqueta que abre su sección («Sobre el autor») lleva el filete (`splitTitleParts`, la misma decisión en el motor y en BookPage). La letra de derechos (`styleVariant: 'rights'`) va al 80 % del cuerpo.
 
 ### PDF de impresión con sangrado
 Con `bleedMm` > 0 y formato `print`, cada hoja del PDF mide `ancho + sangrado` × `alto + 2 × sangrado` (sangrado por el corte exterior, arriba y abajo; el lomo no lleva). Es la convención de KDP e IngramSpark para interiores. Las capas a sangre de `BookPage` se extienden por esa zona; el resto del contenido conserva su posición respecto al corte. El PDF de pantalla siempre sale al tamaño de corte.
@@ -411,7 +452,7 @@ Con `bleedMm` > 0 y formato `print`, cada hoja del PDF mide `ancho + sangrado` �
 |---|---|---|
 | **PDF Pantalla** | `printToPDF` + BrowserWindow oculto | Dimensiones configuradas por CSS `@page`, RGB, optimizado para pantalla |
 | **PDF Impresión** | `printToPDF` + BrowserWindow oculto | Mismo motor, orientado a formato físico del libro |
-| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
+| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. Portada declarada (`cover-image` + `<meta name="cover">`: la de `book.coverAssetId` o la primera imagen de la Portada). TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
 | **DOCX** | `docx` | Word compatible. Estilos de párrafo, headings, imágenes embebidas |
 | **Markdown** | Serialización pura JS | Frontmatter YAML, un archivo con todas las secciones |
 
@@ -478,6 +519,7 @@ midoo-media://r/{bookId}/{storagePath}
 - Familia, peso y estilo se leen de las tablas `name`/`OS/2` — TTF/OTF directo, WOFF descomprimiendo cada tabla con zlib y WOFF2 descomprimiendo el flujo brotli (`electron/lib/font-metadata.ts`). Sin nombre tipográfico (ID 16), se quita el peso del nombre heredado («Source Serif 4 SemiBold» → «Source Serif 4»). Si el archivo no se puede leer, se deduce del nombre del archivo, incluida la convención fontsource (`source-serif-4-latin-700-italic.woff`). La familia es editable.
 - `ensureBookFontsLoaded(bookId)` las registra con `FontFace` antes de medir, en la vista previa y en `/export-render`. Chromium las incrusta en el PDF; el EPUB las copia a `OEBPS/fonts/` con `@font-face`.
 - La **fuente base del libro** es `LayoutSettings.bodyFontFamily`; los estilos con `fontFamily = null` la heredan.
+- `assets:importPaths` y `templates:importFonts` no duplican una fuente que el libro ya tiene (misma familia, peso y estilo): así `latin` y `latin-ext` del mismo peso no se pisan (las caras `latin-ext` no traen el ASCII).
 
 ---
 

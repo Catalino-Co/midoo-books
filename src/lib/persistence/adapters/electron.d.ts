@@ -24,6 +24,7 @@ import type {
   CreateExportJobInput,
   UpdateExportJobInput,
 } from '$lib/core/domain/index';
+import type { ProjectBundle } from '$lib/core/editorial/project-manifest';
 
 declare global {
   interface DbBackupItem {
@@ -115,6 +116,15 @@ declare global {
         delete(id: string):                                       Promise<{ deleted: boolean } | { error: string }>;
         pickAndImport(bookId: string, kind?: 'image' | 'font'):   Promise<{ imported: Asset[] } | { error: string }>;
         importPaths(bookId: string, paths: string[]):            Promise<{ imported: Asset[] } | { error: string }>;
+      };
+
+      projects: {
+        pick():                                                   Promise<ProjectBundle | { canceled: true } | { error: string }>;
+        reload():                                                 Promise<ProjectBundle | { error: string }>;
+      };
+
+      templates: {
+        importFonts(bookId: string, files: string[]):             Promise<{ imported: Asset[]; skipped: number } | { error: string }>;
       };
 
       exports: {

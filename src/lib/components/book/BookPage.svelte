@@ -67,7 +67,7 @@
   import { calloutHtml, parseCalloutBody, parseCalloutContent } from '$lib/core/editorial/callout-html';
   import { parseTableContent, parseTableMarkdown, tableHtml } from '$lib/core/editorial/table-html';
   import { partPageHtml, splitChapterTitleHtml } from '$lib/core/editorial/part-html';
-  import { splitLabeledTitle } from '$lib/core/editorial/section-structure';
+  import { splitLabeledTitle, splitTitleParts } from '$lib/core/editorial/section-structure';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -153,7 +153,7 @@
   /** Título 1 «Capítulo 9 — Nombre» partido, si el libro usa ese estilo (o null). */
   function splitTitleHtml(pl: PlacedBlock): string | null {
     if (pl.block?.blockType !== 'HEADING_1' || componentsConfig.headings.chapterStyle !== 'split') return null;
-    const parts = splitLabeledTitle(pl.block.contentText);
+    const parts = splitTitleParts(pl.block, page.primarySectionType);
     if (!parts) return null;
     return splitChapterTitleHtml(parts.label, parts.name, roleStyleFor(pl, bookStyles.HEADING_1), componentsConfig, settings.headingFontFamily ?? null);
   }
@@ -224,6 +224,9 @@
   function overlayTextCss(style: BookStyleDefinition, textAlign: 'left' | 'center' | 'right'): string {
     return buildBookStyleCss({ ...style, textAlign }, { includeMargins: false });
   }
+
+  /** En portada y contraportada los títulos son diseño: fuera de los marcadores del PDF. */
+  let isCoverPage = $derived(page.primarySectionType === 'COVER' || page.primarySectionType === 'BACK_COVER');
 
   /** Imagen de portada / contraportada: fondo de la hoja entera, a sangre. */
   function isCoverImage(pl: PlacedBlock): boolean {
@@ -348,6 +351,9 @@
     `right:${frame.marginRightMm}mm`,
     `text-align:${furnitureTextAlign(headerCfg.position, page.side)}`,
     headerCfg.uppercase ? 'text-transform:uppercase;letter-spacing:0.12em;font-size:7pt' : '',
+    // «ETIQUETA | título»: titulillo de libro técnico, en la fuente de los títulos.
+    headerCfg.content === 'label-title' && settings.headingFontFamily
+      ? `font-family:${settings.headingFontFamily.replace(/"/g, "'")}` : '',
   ].filter(Boolean).join(';'));
 
   let footerOrnament = $derived(fullPage ? null : (page.editorial.footerOrnament ?? null));
@@ -467,7 +473,7 @@
             {:else}
               <section class="toc">
                 {#if pl.tocConfig?.showTitle}
-                  <h2 class="toc__title" style={buildBookStyleCss(bookStyles.HEADING_1)}>{pl.tocConfig.titleText}</h2>
+                  <h1 class="toc__title" style={buildBookStyleCss(bookStyles.HEADING_1)}>{pl.tocConfig.titleText}</h1>
                 {/if}
                 {#if mode === 'preview'}
                   <p class="toc__empty">Todavía no hay entradas para mostrar.</p>
@@ -593,7 +599,7 @@
               {@html splitTitleHtml(pl)}
             {:else}
               <!-- Markdown en línea (negrita, cursiva, código, enlaces): mismo HTML que mide el motor. -->
-              <svelte:element this={textBlockTag(pl.block.blockType)} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
+              <svelte:element this={textBlockTag(pl.block.blockType)} role={isCoverPage ? 'none' : undefined} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
             {/if}
           </div>
 
@@ -656,6 +662,23 @@
   }
   .bp-box--light {
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  }
+  /* Texto claro (portada sobre imagen oscura): manda sobre el color de cada estilo. */
+  .bp-box--light :global(.bp-block :is(h1, h2, h3, h4, p, blockquote, li, span)) {
+    color: inherit !important;
+  }
+  /* Chromium imprime text-shadow como una segunda copia del texto: en el PDF el texto
+     saldría duplicado al copiar, buscar o leerlo con un lector de pantalla. */
+  @media print {
+    .bp-box--light,
+    .co.co-preview--tone-light .co__label,
+    .co.co-preview--tone-light .co__title,
+    .co.co-preview--tone-auto .co__label,
+    .co.co-preview--tone-auto .co__title,
+    .co.co-preview--tone-dark .co__label,
+    .co.co-preview--tone-dark .co__title {
+      text-shadow: none;
+    }
   }
   .bp-anchor-spacer {
     margin-top: auto;

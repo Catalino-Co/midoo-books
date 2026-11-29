@@ -4,7 +4,9 @@
 
 import { ipcMain, dialog } from 'electron';
 import * as AssetRepo from '../../database/repositories/AssetRepository';
-import { importAssetFromPath } from '../../services/asset-import';
+import { extname } from 'path';
+import { importAssetFromPath, importFontIfNew } from '../../services/asset-import';
+import { isFontExtension } from '../../lib/font-metadata';
 import { getBooksRootDir } from '../../lib/book-media-paths';
 import { moveAssetFileToTrash, moveBookFolderToTrash } from '../../lib/media-trash';
 import { trashDir } from '../../database/connection';
@@ -85,7 +87,8 @@ export function registerAssetHandlers(): void {
     safe(() => {
       const imported = [];
       for (const p of paths) {
-        imported.push(importAssetFromPath({ bookId, sourcePath: p, assetType: 'image' }));
+        // Fuentes: sin duplicar familia/peso/estilo (devuelve la que ya tenía el libro).
+        imported.push(isFontExtension(extname(p)) ? importFontIfNew(bookId, p).asset : importAssetFromPath({ bookId, sourcePath: p, assetType: 'image' }));
       }
       return { imported };
     }),

@@ -73,3 +73,21 @@ export function importAssetFromPath(options: ImportAssetFileOptions): Asset {
     fontStyle:     fontMeta?.style ?? null,
   });
 }
+
+/**
+ * Importa una fuente salvo que el libro ya tenga una con la misma familia, peso y
+ * estilo (al reaplicar una plantilla o importar `latin` y `latin-ext` del mismo peso).
+ */
+export function importFontIfNew(bookId: string, sourcePath: string): { asset: Asset; existed: boolean } {
+  if (!existsSync(sourcePath)) throw new Error(`El archivo no existe: ${sourcePath}`);
+  const meta = readFontMetadata(readFileSync(sourcePath), basename(sourcePath));
+  if (meta?.family) {
+    const same = AssetRepo.listAssetsByBook(bookId).find(a =>
+      a.assetType === 'font'
+      && (a.fontFamily ?? '').toLowerCase() === meta.family!.toLowerCase()
+      && (a.fontWeight ?? 400) === (meta.weight ?? 400)
+      && (a.fontStyle ?? 'normal') === (meta.style ?? 'normal'));
+    if (same) return { asset: same, existed: true };
+  }
+  return { asset: importAssetFromPath({ bookId, sourcePath, assetType: 'font' }), existed: false };
+}

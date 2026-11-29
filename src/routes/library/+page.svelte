@@ -5,9 +5,24 @@
   import type { BookProject } from '$lib/core/domain/index';
   import BackupsDialog from '$lib/components/app/BackupsDialog.svelte';
   import { backupsAvailable } from '$lib/services/backups.service';
+  import ProjectImportDialog from '$lib/components/app/ProjectImportDialog.svelte';
+  import { pickProject, projectsAvailable } from '$lib/services/project-import.service';
+  import type { ProjectBundle } from '$lib/core/editorial/project-manifest';
 
   let showBackups = $state(false);
   let canBackup = $state(false);
+  let canImportProject = $state(false);
+  let project = $state<ProjectBundle | null>(null);
+  let projectError = $state<string | null>(null);
+
+  async function openProject() {
+    projectError = null;
+    try {
+      project = await pickProject();
+    } catch (e) {
+      projectError = e instanceof Error ? e.message : String(e);
+    }
+  }
 
   // ── Estado ────────────────────────────────────────────────────────────────
   let books      = $state<BookProject[]>([]);
@@ -19,6 +34,7 @@
   // ── Carga inicial ─────────────────────────────────────────────────────────
   onMount(async () => {
     canBackup = backupsAvailable();
+    canImportProject = projectsAvailable();
     await loadBooks();
   });
 
@@ -103,6 +119,9 @@
       {#if canBackup}
         <button type="button" class="btn btn--ghost" onclick={() => { showBackups = true; }}>Copias de seguridad</button>
       {/if}
+      {#if canImportProject}
+        <button type="button" class="btn btn--ghost" title="Carpeta con libro.yaml y los Markdown del libro" onclick={() => void openProject()}>Importar proyecto…</button>
+      {/if}
       <a href="/books/new" class="btn btn--primary">
         <svg width="13" height="13" viewBox="0 0 14 14" fill="currentColor">
           <path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -111,6 +130,17 @@
       </a>
     </div>
   </header>
+
+  {#if projectError}
+    <div class="lib-alert" role="alert">{projectError}</div>
+  {/if}
+  {#if project}
+    <ProjectImportDialog
+      bundle={project}
+      onClose={() => { project = null; }}
+      onImported={(r) => { project = null; goto(`/books/${r.bookId}/preview`); }}
+    />
+  {/if}
 
   <!-- Contenido principal -->
   <main class="lib-main">
@@ -260,6 +290,7 @@
   }
 
   .lib-header-actions { display: flex; align-items: center; gap: 10px; }
+  .lib-alert { margin: 12px 32px 0; padding: 9px 12px; border-radius: 8px; font-size: 13px; background: rgba(255, 120, 110, 0.14); color: #ffb3ab; }
 
   /* ── Main ─────────────────────────────────────────────────────────────────── */
   .lib-main {

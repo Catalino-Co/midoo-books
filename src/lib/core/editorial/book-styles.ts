@@ -618,11 +618,16 @@ export function resolveEffectiveBookStyleInfoForBlock(
   const blockLayout = resolveBlockLayoutOverrides(block as DocumentBlock);
   const widthMaxWidth = blockLayout.widthMode ? widthModeToMaxWidth(blockLayout.widthMode) : undefined;
   const emphasis = blockLayout.emphasis ? emphasisOverlay(base, blockLayout.emphasis) : {};
+  // Letra de derechos (página legal, créditos): cuerpo menor, como la letra pequeña.
+  const smallPrint: Partial<BookStyleDefinition> = block.styleVariant === 'rights' && block.blockType === 'PARAGRAPH'
+    ? { fontSize: Math.max(7, Math.round(base.fontSize * 0.8 * 10) / 10), lineHeight: Math.min(base.lineHeight, 1.45) }
+    : {};
   const finalStyle: BookStyleDefinition = {
     ...base,
     textAlign: blockLayout.textAlign ?? base.textAlign,
     maxWidth: widthMaxWidth !== undefined ? widthMaxWidth : base.maxWidth,
     ...emphasis,
+    ...smallPrint,
   };
 
   return {

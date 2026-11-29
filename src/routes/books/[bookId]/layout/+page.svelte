@@ -92,6 +92,8 @@
   let tableStriped = $state(true);
   let imageAssets = $state<Asset[]>([]);
   let designTemplate = $state<BookTemplateId>('illustrated-novel');
+  let designFormat = $state('');
+  let designFormats = $derived(BOOK_TEMPLATES.find(t => t.id === designTemplate)?.formats ?? []);
   let confirmDesign = $state(false);
   let applyingDesign = $state(false);
 
@@ -100,7 +102,7 @@
     applyingDesign = true;
     error = null;
     try {
-      await applyTemplateDesign(bookId, designTemplate);
+      await applyTemplateDesign(bookId, designTemplate, { format: designFormat || designFormats[0]?.id });
       confirmDesign = false;
       await loadData();
       saveOk = true;
@@ -787,11 +789,16 @@
           Cambia tamaño de página, márgenes, tipografía, estilos, pie y fondo por los de la plantilla. Tu contenido no se toca.
         </p>
         <div class="orn-row">
-          <select class="input" bind:value={designTemplate} onchange={() => { confirmDesign = false; }}>
+          <select class="input" bind:value={designTemplate} onchange={() => { confirmDesign = false; designFormat = ''; }}>
             {#each BOOK_TEMPLATES.filter(t => t.id !== 'blank') as t (t.id)}
               <option value={t.id}>{t.label}</option>
             {/each}
           </select>
+          {#if designFormats.length}
+            <select class="input" bind:value={designFormat} aria-label="Formato" onchange={() => { confirmDesign = false; }}>
+              {#each designFormats as f, i (f.id)}<option value={i === 0 ? '' : f.id}>{f.label}</option>{/each}
+            </select>
+          {/if}
           <button class="btn {confirmDesign ? 'btn--primary' : 'btn--ghost'}" type="button" onclick={() => void applyDesign()} disabled={applyingDesign}>
             {applyingDesign ? 'Aplicando…' : confirmDesign ? 'Sí, sustituir mi diseño' : 'Aplicar diseño'}
           </button>

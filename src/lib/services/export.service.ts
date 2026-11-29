@@ -32,6 +32,7 @@ import { codeLinesHtml } from '$lib/core/editorial/code-html';
 import { calloutStyleFor, parseComponentsConfig, type ComponentsConfig } from '$lib/core/editorial/components-config';
 import { parseCalloutBody, parseCalloutContent, type CalloutPart } from '$lib/core/editorial/callout-html';
 import { parseTableContent, parseTableMarkdown } from '$lib/core/editorial/table-html';
+import { parseImageBlockContent } from '$lib/core/editorial/image-block-content';
 import { applyFigureNumbering } from '$lib/core/editorial/figure-numbering';
 import { parseSectionStructure, sectionLabelParts } from '$lib/core/editorial/section-structure';
 
@@ -451,10 +452,24 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     manifestItems.push(`    <item id="${f.id}" href="${f.href}" media-type="${f.mime}"/>`);
   }
 
+  // Imagen de portada: la del libro o la primera imagen de la sección Portada. Los
+  // lectores (Apple Books, Kobo, Kindle) la usan como miniatura en la biblioteca.
+  const coverSection = data.sections.find(s => s.sectionType === 'COVER');
+  const coverBlockAsset = coverSection
+    ? (data.blocksBySectionId[coverSection.id] ?? [])
+      .filter(b => b.blockType === 'IMAGE')
+      .map(b => parseImageBlockContent(b.contentJson).assetId)
+      .find((id): id is string => !!id && assetFilenames.has(id))
+    : undefined;
+  const coverAssetId = data.book.coverAssetId && assetFilenames.has(data.book.coverAssetId)
+    ? data.book.coverAssetId
+    : coverBlockAsset ?? null;
+
   for (const img of imageEntries) {
     const filename = assetFilenames.get(img.assetId);
     if (!filename) continue; // skip images that failed to fetch
-    manifestItems.push(`    <item id="img-${img.assetId}" href="images/${filename}" media-type="${img.mimeType}"/>`);
+    const props = img.assetId === coverAssetId ? ' properties="cover-image"' : '';
+    manifestItems.push(`    <item id="img-${img.assetId}" href="images/${filename}" media-type="${img.mimeType}"${props}/>`);
   }
 
   const now = new Date().toISOString().slice(0, 10);
@@ -467,6 +482,8 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     data.book.authorName ? `    <dc:creator>${xmlEsc(data.book.authorName)}</dc:creator>` : '',
     data.book.languageCode ? `    <dc:language>${data.book.languageCode}</dc:language>` : '    <dc:language>es</dc:language>',
     `    <meta property="dcterms:modified">${now}T00:00:00Z</meta>`,
+    // EPUB 2 / Kindle: la portada también por <meta name="cover">.
+    coverAssetId ? `    <meta name="cover" content="img-${coverAssetId}"/>` : '',
     '  </metadata>',
     '  <manifest>',
     ...manifestItems,

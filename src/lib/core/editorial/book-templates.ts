@@ -8,6 +8,11 @@
  *   - «Devocional»: mismo formato, papel con cuadrícula tenue, etiqueta «Día {n}»,
  *     cita bíblica anclada al pie, página de oración y laurel en el pie, sin folio.
  *
+ *   - «Libro técnico»: el diseño de «PostgreSQL Functions» (Source Serif 4, Inter y
+ *     JetBrains Mono, código oscuro, 9 tipos de caja, Partes, índice de dos niveles,
+ *     cabecera «etiqueta | título»). Tres familias de formato: 7 × 10 in, 6 × 9 in y A5;
+ *     márgenes y cuerpos se ajustan a cada una. Trae sus fuentes (content/fonts, OFL).
+ *
  * TypeScript puro: book-templates.service.ts lo aplica con los servicios existentes.
  * Fuentes: se pide 'Quattrocento' primero; si el libro no la tiene importada, se usa
  * Georgia.
@@ -32,8 +37,14 @@ import { serializeSeparatorContent } from './separator-content';
 import { serializeBadgeContent, serializeVerseContent, DEFAULT_BADGE_CONTENT } from './composite-blocks';
 import { mergeAnchorIntoMetadata } from './block-placement';
 import { mergeLayoutIntoMetadata } from './block-layout';
+import { serializeTocConfig } from './toc-model';
+import { serializeCodeConfig, serializeCodeContent, DEFAULT_CODE_CONFIG } from './code-content';
+import { DEFAULT_COMPONENTS_CONFIG, serializeComponentsConfig } from './components-config';
+import { serializeCalloutContent } from './callout-html';
+import { mergeSectionStructure } from './section-structure';
+import type { PageSizePresetId } from '$lib/core/domain/layout';
 
-export type BookTemplateId = 'blank' | 'illustrated-novel' | 'devotional';
+export type BookTemplateId = 'blank' | 'illustrated-novel' | 'devotional' | 'technical';
 
 export interface TemplateBlock {
   blockType: BlockType;
@@ -59,12 +70,27 @@ export interface TemplateContext {
   year: number;
 }
 
+/** Familia de formato de una plantilla (tamaño + márgenes + cuerpos). */
+export interface TemplateFormat {
+  id: string;
+  label: string;
+}
+
+export interface BookTemplateLayoutOptions {
+  /** Id de TemplateFormat; sin él, el primero de `formats`. */
+  format?: string;
+}
+
 export interface BookTemplate {
   id: BookTemplateId;
   label: string;
   description: string;
+  /** Familias de formato que ofrece la plantilla (la primera es la de por defecto). */
+  formats?: TemplateFormat[];
+  /** Archivos de content/fonts que la plantilla añade al libro. */
+  fonts?: string[];
   /** Ajustes de maqueta (incluye stylesJson ya serializado). Vacío en «blank». */
-  layout(): UpdateLayoutSettingsInput;
+  layout(opts?: BookTemplateLayoutOptions): UpdateLayoutSettingsInput;
   /** Secciones y bloques de ejemplo. */
   scaffold(ctx: TemplateContext): TemplateSection[];
 }
@@ -338,7 +364,200 @@ const DEVOTIONAL: BookTemplate = {
   },
 };
 
-export const BOOK_TEMPLATES: BookTemplate[] = [BLANK, ILLUSTRATED_NOVEL, DEVOTIONAL];
+// ─── Libro técnico ───────────────────────────────────────────────────────────
+
+const TECH_SERIF = "'Source Serif 4', Georgia, 'Times New Roman', serif";
+const TECH_SANS = "'Inter', 'Helvetica Neue', Arial, sans-serif";
+const TECH_MONO = "'JetBrains Mono', Menlo, Consolas, monospace";
+const TECH_INK = '#1E2933';
+const TECH_INDIGO = '#1F3A5F';
+const TECH_PETROL = '#2E5E7E';
+
+interface TechFormatSpec extends TemplateFormat {
+  preset: PageSizePresetId;
+  widthMm: number;
+  heightMm: number;
+  margins: { top: number; bottom: number; inside: number; outside: number };
+  facingPages: boolean;
+  /** Cuerpo del texto (pt); el resto de cuerpos se escala en proporción a 10,3 pt. */
+  body: number;
+}
+
+export const TECHNICAL_FORMATS: TechFormatSpec[] = [
+  {
+    id: '7x10', label: '7 × 10 in (178 × 254 mm) — como el libro de referencia', preset: 'CUSTOM',
+    widthMm: 178, heightMm: 254, margins: { top: 21, bottom: 20, inside: 18, outside: 18 }, facingPages: false, body: 10.3,
+  },
+  {
+    id: '6x9', label: '6 × 9 in (152,4 × 228,6 mm) — tapa blanda', preset: 'TRADE_6X9',
+    widthMm: 152.4, heightMm: 228.6, margins: { top: 18, bottom: 18, inside: 19, outside: 15 }, facingPages: true, body: 9.8,
+  },
+  {
+    id: 'a5', label: 'A5 (148 × 210 mm)', preset: 'A5',
+    widthMm: 148, heightMm: 210, margins: { top: 17, bottom: 17, inside: 18, outside: 14 }, facingPages: true, body: 9.5,
+  },
+];
+
+export const TECHNICAL_FONTS = [
+  'source-serif-4-latin-400-normal.woff', 'source-serif-4-latin-400-italic.woff',
+  'source-serif-4-latin-600-normal.woff', 'source-serif-4-latin-600-italic.woff',
+  'source-serif-4-latin-700-normal.woff', 'source-serif-4-latin-700-italic.woff',
+  'inter-latin-400-normal.woff', 'inter-latin-400-italic.woff',
+  'inter-latin-600-normal.woff', 'inter-latin-700-normal.woff',
+  'jetbrains-mono-latin-400-normal.woff', 'jetbrains-mono-latin-400-italic.woff',
+  'jetbrains-mono-latin-700-normal.woff',
+];
+
+/** Ajustes de maqueta del libro técnico para una familia de formato. */
+export function technicalLayout(formatId?: string): UpdateLayoutSettingsInput {
+  const f = TECHNICAL_FORMATS.find(x => x.id === formatId) ?? TECHNICAL_FORMATS[0]!;
+  const k = f.body / 10.3;
+  const pt = (v: number) => Math.round(v * k * 10) / 10;
+  const base = { bodyFontSize: f.body, bodyLineHeight: 1.5, paragraphSpacing: pt(6) };
+  return {
+    pageSizePreset: f.preset,
+    pageUnit: 'mm',
+    pageWidth: f.widthMm,
+    pageHeight: f.heightMm,
+    marginTop: f.margins.top,
+    marginBottom: f.margins.bottom,
+    marginInside: f.margins.inside,
+    marginOutside: f.margins.outside,
+    facingPages: f.facingPages,
+    bleedMm: 0,
+    bodyFontFamily: TECH_SERIF,
+    headingFontFamily: TECH_SANS,
+    ...base,
+    firstLineIndent: 0,
+    showPageNumbers: true,
+    frontmatterNumberingStyle: 'roman-lower',
+    showFooter: true,
+    showHeader: true,
+    hyphenate: true,
+    footerConfigJson: serializeFooterConfig({ folioStyle: 'plain', position: 'center', ornament: 'none' }),
+    headerConfigJson: serializeHeaderConfig({ content: 'label-title', position: 'center', uppercase: true, hideOnFirstPage: true }),
+    tocConfigJson: serializeTocConfig({ showTitle: true, titleText: 'Índice', showDotLeaders: true, headings: 'all', labelColumn: true }),
+    codeConfigJson: serializeCodeConfig({ ...DEFAULT_CODE_CONFIG, theme: 'dark', accent: '#C8642A', fitColumns: 80, keepTogetherLines: 24 }),
+    componentsConfigJson: serializeComponentsConfig({
+      ...DEFAULT_COMPONENTS_CONFIG,
+      callouts: {
+        ...DEFAULT_COMPONENTS_CONFIG.callouts,
+        produccion: { ...DEFAULT_COMPONENTS_CONFIG.callouts.produccion!, label: 'EN LA PLANTA' },
+      },
+      headings: { chapterStyle: 'split', labelColor: '#C8642A', ruleColor: '#C8642A' },
+      figures: { numbering: 'chapter', label: 'Figura', captionStyle: 'bar', accent: '#C8642A' },
+    }),
+    pageBackgroundJson: null,
+    stylesJson: buildStyles(base, {
+      // TITLE: el título de la portada (Título 1 en una sección Portada).
+      TITLE: { fontSize: pt(40), fontWeight: 700, lineHeight: 1.02, color: null, textAlign: 'left', letterSpacing: -0.01, marginTop: 0, marginBottom: pt(12), fontFamily: TECH_SANS },
+      HEADING_1: { fontSize: pt(23), fontWeight: 700, lineHeight: 1.15, color: TECH_INDIGO, textAlign: 'left', marginTop: pt(30), marginBottom: pt(14), fontFamily: TECH_SANS },
+      HEADING_2: { fontSize: pt(13.2), fontWeight: 700, lineHeight: 1.22, color: TECH_INDIGO, textAlign: 'left', marginTop: pt(16), marginBottom: pt(6), fontFamily: TECH_SANS },
+      HEADING_3: { fontSize: pt(11), fontWeight: 700, lineHeight: 1.22, color: TECH_PETROL, textAlign: 'left', marginTop: pt(12), marginBottom: pt(4), fontFamily: TECH_SANS },
+      HEADING_4: { fontSize: pt(10), fontWeight: 700, lineHeight: 1.22, color: TECH_INK, textAlign: 'left', marginTop: pt(10), marginBottom: pt(3), fontFamily: TECH_SANS },
+      PARAGRAPH: { fontSize: f.body, lineHeight: 1.5, textAlign: 'justify', marginBottom: pt(6), color: TECH_INK },
+      LIST: { fontSize: f.body, lineHeight: 1.5, textAlign: 'justify', marginTop: pt(2), marginBottom: pt(8), color: TECH_INK },
+      CODE: { fontSize: pt(7.9), lineHeight: 1.42, marginTop: pt(5), marginBottom: pt(7), fontFamily: TECH_MONO },
+      CALLOUT: { fontSize: pt(9.6), lineHeight: 1.45, marginTop: pt(9), marginBottom: pt(11), color: TECH_INK },
+      TABLE: { fontSize: pt(8.7), lineHeight: 1.35, marginTop: pt(8), marginBottom: pt(11), color: TECH_INK },
+      QUOTE: { fontSize: f.body, lineHeight: 1.5, textAlign: 'left', marginTop: pt(8), marginBottom: pt(8), color: '#34414D' },
+      CENTERED_PHRASE: { fontSize: pt(11), lineHeight: 1.4, marginTop: pt(4), marginBottom: pt(4) },
+      TOC_ENTRY: { fontSize: pt(9.6), lineHeight: 1.45, color: TECH_INK },
+      BADGE: { fontSize: pt(7.6), marginTop: 0, marginBottom: pt(14), color: TECH_PETROL, fontFamily: TECH_SANS, textAlign: 'left' },
+    }),
+  };
+}
+
+/** Píldora de nivel del libro técnico (petróleo claro). */
+export const TECHNICAL_BADGE_JSON = JSON.stringify({ shape: 'pill', fill: '#EEF3F8', stroke: '#C9D7E4' });
+
+const TECH_LOREM = {
+  intro: 'Sustituye este texto por el tuyo. El formato en línea funciona dentro de cualquier párrafo: **negrita**, *cursiva* y `código en línea`.',
+  code: "CREATE OR REPLACE FUNCTION saludo(nombre text)\nRETURNS text\nLANGUAGE sql\nIMMUTABLE\nAS $$\n  SELECT 'Hola, ' || nombre;\n$$;",
+  output: " saludo\n--------------\n Hola, mundo\n(1 fila)",
+};
+
+const callout = (kind: string, body: string): TemplateBlock => ({
+  blockType: 'CALLOUT', contentText: body, contentJson: serializeCalloutContent({ kind, label: '' }),
+});
+
+const TECHNICAL: BookTemplate = {
+  id: 'technical',
+  label: 'Libro técnico',
+  description: 'Diseño de «PostgreSQL Functions»: código resaltado, cajas, tablas, Partes, índice de dos niveles y cabecera «etiqueta | título». En 7 × 10 in, 6 × 9 in o A5; incluye Source Serif 4, Inter y JetBrains Mono.',
+  formats: TECHNICAL_FORMATS.map(f => ({ id: f.id, label: f.label })),
+  fonts: TECHNICAL_FONTS,
+  layout: (opts) => technicalLayout(opts?.format),
+  scaffold: (ctx) => [
+    {
+      sectionType: 'COVER', title: 'Portada', includeInToc: false, startOnRightPage: false,
+      settingsJson: LIGHT_TEXT,
+      blocks: [
+        emptyImage({ altText: 'Ilustración de portada' }),
+        { blockType: 'HEADING_4', contentText: 'Guía profesional' },
+        { blockType: 'HEADING_1', contentText: ctx.title },
+        ...(ctx.subtitle ? [p(ctx.subtitle)] : []),
+        { blockType: 'HEADING_3', contentText: ctx.author || 'Nombre del autor', metadataJson: anchored() },
+      ],
+    },
+    {
+      sectionType: 'RIGHTS', title: 'Legal', includeInToc: false, startOnRightPage: false,
+      blocks: [
+        { ...p(`**${ctx.title}**${ctx.subtitle ? `  \n${ctx.subtitle}` : ''}`, 'rights'), metadataJson: anchored() },
+        { ...p(`© ${ctx.year} ${ctx.author || 'Autor'}. Todos los derechos reservados.`, 'rights'), metadataJson: anchored() },
+        { ...p(`Primera edición: ${ctx.year}.`, 'rights'), metadataJson: anchored() },
+      ],
+    },
+    { sectionType: 'TOC', title: 'Índice', includeInToc: false, startOnRightPage: false, blocks: [] },
+    {
+      sectionType: 'PREFACE', title: 'Cómo leer este libro', includeInToc: true, startOnRightPage: false,
+      blocks: [
+        { blockType: 'HEADING_1', contentText: 'Cómo leer este libro' },
+        p(TECH_LOREM.intro),
+      ],
+    },
+    {
+      sectionType: 'PART', title: 'Parte I — Fundamentos', includeInToc: true, startOnRightPage: true,
+      settingsJson: mergeSectionStructure(null, { label: '', subtitle: 'Lo que necesitas antes de empezar.', h2StartsPage: false, tocHeadings: true }),
+      blocks: [],
+    },
+    {
+      sectionType: 'CHAPTER', title: 'Capítulo 1 — Primeros pasos', includeInToc: true, startOnRightPage: false,
+      blocks: [
+        { blockType: 'HEADING_1', contentText: 'Capítulo 1 — Primeros pasos' },
+        { blockType: 'BADGE', contentText: 'Nivel: Básico · Tiempo estimado: 30 min', contentJson: TECHNICAL_BADGE_JSON },
+        callout('proposito', '- Qué vas a aprender.\n- Qué vas a poder hacer al terminar.'),
+        { blockType: 'HEADING_2', contentText: '1.1 Una primera función' },
+        p(TECH_LOREM.intro),
+        { blockType: 'CODE', contentText: TECH_LOREM.code, contentJson: serializeCodeContent({ language: 'sql', variant: 'code' }) },
+        { blockType: 'CODE', contentText: TECH_LOREM.output, contentJson: serializeCodeContent({ language: 'text', variant: 'output' }) },
+        callout('nota', 'Una caja de nota. Cambia el tipo en el inspector: cuidado, regla, en la planta, IA…'),
+        { blockType: 'TABLE', contentText: '| Volatilidad | Cuándo usarla |\n| --- | --- |\n| `IMMUTABLE` | Mismo resultado siempre |\n| `STABLE` | Igual dentro de una consulta |\n| `VOLATILE` | Puede cambiar en cada llamada |' },
+        { blockType: 'LIST', contentText: '- [ ] Revisa el plan con `EXPLAIN`\n- [ ] Mide antes de optimizar' },
+        callout('resumen', '- Una función es un contrato.\n- Mide antes de opinar.'),
+      ],
+    },
+    {
+      sectionType: 'APPENDIX', title: 'Anexo A — Solucionario', includeInToc: true, startOnRightPage: false,
+      settingsJson: mergeSectionStructure(null, { label: '', subtitle: '', h2StartsPage: true, tocHeadings: true }),
+      blocks: [
+        { blockType: 'HEADING_1', contentText: 'Anexo A — Solucionario' },
+        { blockType: 'HEADING_2', contentText: 'Reto 1 — Tu primera función' },
+        p('Cada Título 2 de esta sección empieza en página nueva.'),
+      ],
+    },
+    {
+      sectionType: 'AUTHOR_NOTE', title: 'Sobre el autor', includeInToc: true, startOnRightPage: false,
+      blocks: [
+        { blockType: 'HEADING_1', contentText: 'Sobre el autor' },
+        p(`**${ctx.author || 'Nombre del autor'}**`),
+        p('Unas líneas sobre quién escribe este libro y por qué.'),
+      ],
+    },
+  ],
+};
+
+export const BOOK_TEMPLATES: BookTemplate[] = [BLANK, ILLUSTRATED_NOVEL, DEVOTIONAL, TECHNICAL];
 
 export function getBookTemplate(id: BookTemplateId): BookTemplate {
   return BOOK_TEMPLATES.find(t => t.id === id) ?? BLANK;

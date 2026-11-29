@@ -10,7 +10,8 @@
  * Se guarda junto a los ajustes visuales de page-decoration.ts sin pisarlos.
  */
 
-import type { DocumentSection } from '$lib/core/domain/section';
+import type { DocumentSection, SectionType } from '$lib/core/domain/section';
+import type { DocumentBlock } from '$lib/core/domain/block';
 
 export interface SectionStructure {
   label: string;
@@ -64,4 +65,21 @@ export function sectionLabelParts(section: Pick<DocumentSection, 'title' | 'sett
   const split = splitLabeledTitle(section.title);
   if (explicit) return { label: explicit, name: split && split.label.toLowerCase() === explicit.toLowerCase() ? split.name : section.title.trim() };
   return split ? split : { label: null, name: section.title.trim() };
+}
+
+/**
+ * Título 1 en estilo «partido» (components_config.headings.chapterStyle = 'split'):
+ * «Capítulo 9 — Nombre» → etiqueta + nombre; un Título 1 sin etiqueta que abre la
+ * sección («Sobre el autor») → solo nombre con filete. null = título normal (portadas,
+ * Títulos 1 en medio de una sección). Lo usan el motor y BookPage: misma decisión.
+ */
+export function splitTitleParts(
+  block: Pick<DocumentBlock, 'blockType' | 'contentText' | 'orderIndex'>,
+  sectionType: SectionType | null | undefined,
+): { label: string; name: string } | null {
+  if (block.blockType !== 'HEADING_1') return null;
+  if (sectionType === 'COVER' || sectionType === 'BACK_COVER' || sectionType === 'TITLE_PAGE') return null;
+  const parts = splitLabeledTitle(block.contentText);
+  if (parts) return parts;
+  return block.orderIndex === 0 && block.contentText.trim() ? { label: '', name: block.contentText.trim() } : null;
 }

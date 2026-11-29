@@ -24,6 +24,7 @@ import { registerBooksHandlers }  from './handlers/books.handlers';
 import { registerAssetHandlers }  from './handlers/assets.handlers';
 import { registerLayoutHandlers } from './handlers/layout.handlers';
 import { registerExportHandlers } from './handlers/exports.handlers';
+import { registerProjectHandlers } from './handlers/projects.handlers';
 
 export function registerAllHandlers(): void {
   registerAppHandlers();
@@ -33,6 +34,7 @@ export function registerAllHandlers(): void {
   registerAssetHandlers();
   registerLayoutHandlers();
   registerExportHandlers();
+  registerProjectHandlers();
 
   console.log('[IPC] Todos los handlers registrados.');
 }

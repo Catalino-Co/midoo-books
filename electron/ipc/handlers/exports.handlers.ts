@@ -66,6 +66,7 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     // Si no se puede contar, queda el mínimo.
   }
 
+  const t0 = Date.now();
   try {
     await win.loadURL(url);
 
@@ -88,7 +89,8 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
           : `No se pudo preparar el PDF: ${ready?.error ?? 'error desconocido'}`,
       );
     }
-    console.log(`[PDF] ${ready.pages ?? '?'} páginas · ${ready.widthMm}×${ready.heightMm} mm`);
+    const tReady = Date.now();
+    console.log(`[PDF] ${ready.pages ?? '?'} páginas · ${ready.widthMm}×${ready.heightMm} mm · maquetado en ${((tReady - t0) / 1000).toFixed(1)} s`);
 
     win.show();
     await new Promise<void>(res => setTimeout(res, 200));
@@ -105,6 +107,7 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
       generateTaggedPDF:       true,
       generateDocumentOutline: true,
     });
+    console.log(`[PDF] printToPDF en ${((Date.now() - tReady) / 1000).toFixed(1)} s`);
     // Metadatos del libro (autor, asunto, idioma…): Chromium solo pone el título.
     try {
       const book = BookRepo.getBookById(bookId);

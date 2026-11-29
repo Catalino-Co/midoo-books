@@ -15,8 +15,23 @@ import type { TocEntry } from './toc-model';
 
 /** Separación entre el título y la lista (px CSS = unidades del motor). */
 export const TOC_TITLE_GAP_PX = 10;
-/** Separación entre filas (px CSS = unidades del motor). */
+/** Separación antes de una fila de sección (px CSS = unidades del motor). */
 export const TOC_ROW_GAP_PX = 7;
+
+type TocRowKind = 'part' | 'section' | 'heading';
+
+/** Tipo de fila (las entradas antiguas no traen `kind`). */
+export function tocRowKind(entry: { kind?: TocRowKind; level: number }): TocRowKind {
+  return entry.kind ?? (entry.level > 1 ? 'heading' : 'section');
+}
+
+/**
+ * Separación ANTES de una fila según su tipo: las Partes respiran más, los Títulos 2
+ * van seguidos bajo su capítulo (como en el índice de un libro técnico).
+ */
+export function tocRowGapPx(kind: TocRowKind): number {
+  return kind === 'part' ? 16 : kind === 'heading' ? 1 : TOC_ROW_GAP_PX;
+}
 
 function esc(s: string): string {
   return s
@@ -28,7 +43,8 @@ function esc(s: string): string {
 
 export function tocTitleHtml(titleText: string, bookStyles: BookStyleMap): string {
   // Mismo aspecto que antes: el estilo en línea del rol Título 1 (márgenes y alineación incluidos).
-  return `<h2 class="toc__title" style="${buildBookStyleCss(bookStyles.HEADING_1)}">${esc(titleText)}</h2>`;
+  // h1: el índice va al primer nivel de los marcadores del PDF, como los capítulos.
+  return `<h1 class="toc__title" style="${buildBookStyleCss(bookStyles.HEADING_1)}">${esc(titleText)}</h1>`;
 }
 
 /** Opciones de presentación del índice (de TocConfig + color de acento del libro). */
@@ -44,18 +60,20 @@ export function tocRowHtml(
   entry: TocRowEntry,
   bookStyles: BookStyleMap,
   optsOrDots: boolean | TocRowOptions,
+  /** Separación antes de la fila (la pone el trozo; al medir una fila sola, 0). */
+  marginTopPx = 0,
 ): string {
   const opts: TocRowOptions = typeof optsOrDots === 'boolean' ? { showDotLeaders: optsOrDots } : optsOrDots;
   const accent = opts.accent ?? '#C8642A';
   const css = buildBookStyleCss(bookStyles.TOC_ENTRY, { includeMargins: false, includeMaxWidth: false });
-  const kind = entry.kind ?? (entry.level > 1 ? 'heading' : 'section');
+  const kind = tocRowKind(entry);
   const LABEL_COL = '22mm';
   let indent = '';
   let extra = '';
   let text = esc(entry.label);
   if (kind === 'part') {
     extra = `font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:${accent};`
-      + 'margin-top:3mm;padding-bottom:1mm;border-bottom:0.8pt solid rgba(0,0,0,0.12);';
+      + 'padding-bottom:1mm;border-bottom:0.8pt solid rgba(0,0,0,0.12);';
     text = entry.numberLabel ? `<span style="opacity:0.85;margin-right:2mm">${esc(entry.numberLabel)}</span>${esc(entry.name ?? entry.label)}` : esc(entry.name ?? entry.label);
   } else if (kind === 'section') {
     extra = 'font-weight:700;';
@@ -72,7 +90,8 @@ export function tocRowHtml(
   const labelCol = kind === 'section' && opts.labelColumn
     ? `<span class="toc__num" style="flex:0 0 ${LABEL_COL};margin-right:-8px;color:${accent};font-size:0.88em">${esc(entry.numberLabel ?? '')}</span>`
     : '';
-  return `<div class="toc__row toc__row--${kind}" style="${css};display:flex;align-items:baseline;gap:8px;${indent}${extra}">`
+  const mt = marginTopPx ? `margin-top:${marginTopPx}px;` : '';
+  return `<div class="toc__row toc__row--${kind}" style="${css};display:flex;align-items:baseline;gap:8px;${mt}${indent}${extra}">`
     + labelCol
     + `<span class="toc__label" style="min-width:0">${text}</span>`
     + filler
@@ -87,9 +106,9 @@ export function tocChunkHtml(
   bookStyles: BookStyleMap,
 ): string {
   const title = opts.showTitle ? tocTitleHtml(opts.titleText, bookStyles) : '';
-  const rows = entries.map(e => tocRowHtml(e, bookStyles, opts)).join('');
+  const rows = entries.map((e, i) => tocRowHtml(e, bookStyles, opts, i === 0 ? 0 : tocRowGapPx(tocRowKind(e)))).join('');
   const list = entries.length
-    ? `<div class="toc__list" style="display:flex;flex-direction:column;gap:${TOC_ROW_GAP_PX}px">${rows}</div>`
+    ? `<div class="toc__list" style="display:flex;flex-direction:column">${rows}</div>`
     : '';
   return `<section class="toc" style="display:flex;flex-direction:column;gap:${TOC_TITLE_GAP_PX}px">${title}${list}</section>`;
 }

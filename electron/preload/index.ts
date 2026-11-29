@@ -88,6 +88,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     importPaths:   (bookId, paths)          => ipcRenderer.invoke('assets:importPaths', bookId, paths),
   },
 
+  // ── Proyectos (libro.yaml) y fuentes de plantilla ─────────────────────────
+  projects: {
+    pick:          ()                       => ipcRenderer.invoke('projects:pick'),
+    reload:        ()                       => ipcRenderer.invoke('projects:reload'),
+  },
+  templates: {
+    importFonts:   (bookId, files)          => ipcRenderer.invoke('templates:importFonts', bookId, files),
+  },
+
   layout: {
     getByBookId:    (bookId)                => ipcRenderer.invoke('layout:getByBookId', bookId),
     updateByBookId: (bookId, input)         => ipcRenderer.invoke('layout:updateByBookId', bookId, input),
