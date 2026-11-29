@@ -80,6 +80,7 @@ function normalizeWebLayoutSettings(layout: LayoutSettings): LayoutSettings {
     pageBackgroundJson: layout.pageBackgroundJson ?? null,
     codeConfigJson: layout.codeConfigJson ?? null,
     componentsConfigJson: layout.componentsConfigJson ?? null,
+    typographyConfigJson: layout.typographyConfigJson ?? null,
   };
 }
 

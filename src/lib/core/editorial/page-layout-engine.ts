@@ -61,6 +61,8 @@ import { applyFigureNumbering } from './figure-numbering';
 import { imageCaptionCss } from './block-render-css';
 import { parseSectionStructure, sectionLabelParts, splitLabeledTitle, splitTitleParts } from './section-structure';
 import { splitChapterTitleHtml, type PartPageData } from './part-html';
+import { paragraphTreatments, type ParagraphTreatment } from './paragraph-typography';
+import { parseTypographyConfig } from './typography-config';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
 /** Referencia histórica del motor v1 (A5 por defecto); el render real usa `engineMetrics`. */
@@ -459,12 +461,21 @@ class Paginator {
     return Math.max(0, this.remaining() - this.placementGapBefore());
   }
 
+  /** Sangría y versalitas de los párrafos de la sección en curso (paragraph-typography.ts). */
+  private paragraphTreat = new Map<string, ParagraphTreatment>();
+
+  setParagraphTreatments(map: Map<string, ParagraphTreatment>): void {
+    this.paragraphTreat = map;
+  }
+
   private effectiveStyle(section: DocumentSection, block: DocumentBlock): BookStyleDefinition | null {
-    return resolveEffectiveBookStyleForBlock(
+    const style = resolveEffectiveBookStyleForBlock(
       this.layoutSettings,
       { sectionType: section.sectionType },
       block,
     );
+    const t = this.paragraphTreat.get(block.id);
+    return style && t ? { ...style, textIndent: t.indentMm, leadSmallCaps: t.leadSmallCaps } : style;
   }
 
   private measureTextBlockUnits(
@@ -680,6 +691,12 @@ class Paginator {
     this.touchPrimarySection(section);
     const p = this.pages[this.currentIdx];
     const gapBefore = this.placementGapBefore();
+    const t = placed.block ? this.paragraphTreat.get(placed.block.id) : undefined;
+    if (t) {
+      // BookPage pinta con el mismo estilo que se midió.
+      placed.textIndentMm = t.indentMm;
+      placed.leadSmallCaps = t.leadSmallCaps;
+    }
     p.placements.push(placed);
     this.bumpUsed(gapBefore + height);
   }
@@ -1807,6 +1824,7 @@ function paginateBookPass(
     snapshot.assetDimensionsById ?? {},
   );
 
+  const typography = parseTypographyConfig(snapshot.layoutSettings.typographyConfigJson);
   let first = true;
   for (let si = 0; si < sections.length; si++) {
     const section = sections[si]!;
@@ -1815,6 +1833,13 @@ function paginateBookPass(
     );
     pag.beginSection(section, first, blocks[0]);
     first = false;
+    pag.setParagraphTreatments(paragraphTreatments(
+      blocks,
+      section.sectionType,
+      snapshot.layoutSettings.firstLineIndent,
+      typography,
+      b => resolveEffectiveBookStyleForBlock(snapshot.layoutSettings, { sectionType: section.sectionType }, b)?.textAlign ?? 'justify',
+    ));
 
     if (section.sectionType === 'PART') {
       pag.placePart(section, partPageData(section, blocks, sections.slice(si + 1)));

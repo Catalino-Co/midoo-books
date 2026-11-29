@@ -72,12 +72,13 @@ export function splitChapterTitleHtml(
   const h = config.headings;
   const css = buildBookStyleCss({ ...style, textTransform: 'none' });
   const labelFont = headingFont ? `font-family:${headingFont.replace(/"/g, "'")};` : '';
+  const rule = (pad: string) => (h.rule ? `border-bottom:2.5pt solid ${h.ruleColor};padding-bottom:${pad}` : '');
   if (!label) {
-    return `<h1 style="position:relative;${textBaseCss()};${css};border-bottom:2.5pt solid ${h.ruleColor};padding-bottom:4mm">`
+    return `<h1 style="position:relative;${textBaseCss()};${css};${rule('4mm')}">`
       + `<span style="display:block">${renderInlineHtml(name)}</span></h1>`;
   }
   // aria-label: los lectores de pantalla leen «Capítulo 9 — Índices con criterio».
-  return `<h1 aria-label="${esc(`${label} — ${inlinePlainText(name)}`)}" style="position:relative;${textBaseCss()};${css};border-bottom:2.5pt solid ${h.ruleColor};padding-bottom:5mm">`
+  return `<h1 aria-label="${esc(`${label} — ${inlinePlainText(name)}`)}" style="position:relative;${textBaseCss()};${css};${rule('5mm')}">`
     + `<span style="display:block;${labelFont}font-size:0.43em;font-weight:600;letter-spacing:0.18em;text-transform:uppercase;color:${h.labelColor};margin-bottom:3mm;line-height:1.2">${esc(label)}</span>`
     // Separador pintado en transparente y fuera del flujo: los marcadores del PDF (que
     // salen del texto pintado) leen «CAPÍTULO 9 — Índices…» sin cambiar la maqueta.

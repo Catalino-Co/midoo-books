@@ -276,7 +276,7 @@ Las reglas de énfasis son las de CommonMark simplificadas (`_` no actúa entre 
 - Título de capítulo partido (`components_config_json.headings.chapterStyle = 'split'`): «CAPÍTULO 9» pequeño en color de acento, nombre debajo y filete. `splitChapterTitleHtml` lo pinta y el motor lo mide con el mismo HTML.
 
 ### Importación de Markdown (`markdown-to-blocks.ts`, `markdown-book-import.ts`)
-- Lexer de `marked`. `#`–`####` → Título 1–4 (sin atributos de pandoc `{…}`); párrafos con su formato en línea; listas → `LIST`; `>` → Cita; `---` → Separador; `[[PAGE_BREAK]]` y `<!-- pagebreak -->` → Salto; `<center>` → Línea centrada.
+- Lexer de `marked`. `#`–`####` → Título 1–4 (sin atributos de pandoc `{…}`); párrafos con su formato en línea; listas → `LIST`; `>` → Cita; `---` → Separador (filete) y `* * *` → Separador con asterismo «⁂» (cambio de escena); `[[PAGE_BREAK]]` y `<!-- pagebreak -->` → Salto; `<center>` → Línea centrada.
 - Cajas de pandoc `::: tipo … :::` → bloque Caja de ese tipo (el cuerpo se guarda en Markdown); `::: nivel` → Etiqueta en píldora.
 - Código → bloque Código: ```sql, ```{.sql .norun}, ```{.sql .error}; ```text / ```console → salida. Tablas → bloque Tabla.
 - Libro completo: cada `#` abre sección (un `#` dentro de un bloque de código no cuenta); el título de la sección se guarda como texto plano. «Parte I — …» crea una sección `PART` (su primer párrafo pasa a subtítulo); «Anexo» → `APPENDIX`. Opción «Añadir el título como Título 1» (por defecto sí): cada sección de texto empieza con su título como bloque.
@@ -324,12 +324,19 @@ contenido:
 | Tabla | Descripción |
 |---|---|
 | `app_settings` | Preferencias clave/valor de la aplicación |
-| `book_projects` | Metadatos del libro (título, autor, idioma) |
+| `book_projects` | Metadatos del libro (título, autor, idioma) y `publication_json` (v18: ISBN, editorial, fecha, serie, palabras clave, resumen de accesibilidad — `publication-metadata.ts`) |
 | `document_sections` | Secciones del libro con tipo, orden, opciones TOC |
 | `document_blocks` | Bloques de contenido con tipo, texto, contentJson, layout |
 | `assets` | Imágenes importadas con ruta de almacenamiento |
-| `layout_settings` | Geometría, tipografía, estilos JSON, configuración editorial |
+| `layout_settings` | Geometría, tipografía, estilos JSON, configuración editorial; `typography_config_json` (v18: sangrar el primer párrafo, versalitas al empezar capítulo) |
 | `export_jobs` | Historial de exportaciones con estado y ruta de salida |
+
+### Sangría y versalitas (`paragraph-typography.ts`, `typography-config.ts`)
+- `LayoutSettings.firstLineIndent` (mm) se aplica desde la v18 (antes existía sin efecto; la migración la pone a 0 en los libros existentes para que no cambien). Maqueta → Tipografía.
+- `paragraphTreatments()` decide por sección qué párrafos llevan sangría y cuál abre con versalitas: solo párrafos normales alineados a la izquierda o justificados y no anclados; sin sangría tras título, separador, imagen, cita o lista (salvo «Sangrar también el primer párrafo»); nunca en portada, créditos, dedicatoria, índice ni Partes. Con versalitas, el primer párrafo de capítulo, prólogo, epílogo o prefacio lleva sus primeras N palabras en versalitas y va sin sangría.
+- La misma decisión la usan el motor, el EPUB (`p.ind`, `.lead-sc`) y el DOCX (`firstLine`, `smallCaps`).
+- En el motor van como campos calculados del estilo (`BookStyleDefinition.textIndent`, `leadSmallCaps`, nunca guardados): `effectiveStyle()` los añade, el medidor y BookPage los reciben (la colocación lleva `textIndentMm`/`leadSmallCaps`). `textBlockCss` quita la sangría en la continuación de un párrafo partido; `textBlockInnerHtml` envuelve las versalitas (`wrapLeadingWords`, tramo a tramo para no romper `<em>`/`<strong>`).
+- **Raya de diálogo**: `renderInlineHtml` pone cada palabra con «—» en un `<span>` sin corte («—dijo», «Tomás—.» no quedan solas a final o principio de renglón). El medidor usa siempre ese HTML cuando hay rayas.
 
 ### Integridad de datos (`connection.ts`, `db-files.ts`, `media-trash.ts`)
 
@@ -434,8 +441,10 @@ El motor (`page-layout-engine.ts`) es TypeScript puro. En el navegador **1 unida
 
 ### Plantillas (`book-templates.ts`)
 - «Novela ilustrada» y «Devocional»: maqueta + estilos (`layout()`) y esqueleto de secciones/bloques (`scaffold()`). `book-templates.service.ts` las aplica con los servicios normales: al crear un libro (diseño + contenido) o desde Maqueta (solo diseño).
+- «Novela» (`novelLayout(format)`): solo texto. EB Garamond (incluida), sangría ≈ 1,2 em sin espacio entre párrafos, versalitas al empezar capítulo, título de capítulo centrado y bajado a ~26 % de la caja («Capítulo 3 — Nombre» partido sin filete), separador «⁂», cabecera alterna libro/capítulo sin la primera página, sin folio en preliminares. Formatos 5,5 × 8,5, 5 × 8, 6 × 9 in y A5. Los márgenes de estilo admiten hasta 240 pt (antes 72) para la apertura baja.
 - «Libro técnico» (`technicalLayout(format)`): el diseño de PostgreSQL Functions — Source Serif 4 / Inter / JetBrains Mono, código oscuro, 9 tipos de caja («EN LA PLANTA»), títulos partidos con filete, índice de dos niveles con columna de etiqueta, cabecera «etiqueta | título» sin la primera página, figuras numeradas por capítulo, píldora de nivel petróleo. **Familias de formato** (`formats`): 7 × 10 in (márgenes de la referencia), 6 × 9 in y A5 (márgenes espejo); los cuerpos se escalan con el del texto (10,3 / 9,8 / 9,5 pt). El formato se elige al crear el libro, al aplicar el diseño en Maqueta o al importar un proyecto.
 - **Fuentes de plantilla** (`fonts`): archivos de `content/fonts/` (OFL, con sus licencias; van en `extraResources`). `templates:importFonts` los añade al libro sin duplicar.
+- `components_config.headings`: estilo tal cual / partido, color de etiqueta y **filete opcional** (`rule`); se controla en Maqueta → Cajas, tablas y figuras.
 - Con el estilo de títulos «partido», un Título 1 sin etiqueta que abre su sección («Sobre el autor») lleva el filete (`splitTitleParts`, la misma decisión en el motor y en BookPage). La letra de derechos (`styleVariant: 'rights'`) va al 80 % del cuerpo.
 
 ### PDF de impresión con sangrado
@@ -452,7 +461,7 @@ Con `bleedMm` > 0 y formato `print`, cada hoja del PDF mide `ancho + sangrado` �
 |---|---|---|
 | **PDF Pantalla** | `printToPDF` + BrowserWindow oculto | Dimensiones configuradas por CSS `@page`, RGB, optimizado para pantalla |
 | **PDF Impresión** | `printToPDF` + BrowserWindow oculto | Mismo motor, orientado a formato físico del libro |
-| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. Portada declarada (`cover-image` + `<meta name="cover">`: la de `book.coverAssetId` o la primera imagen de la Portada). TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
+| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. **Diseño del libro** (`epub-design.ts`): estilos de rol en `em` relativos al párrafo (alineación, interlineado, márgenes, tamaños, color, mayúsculas), sangría y versalitas, títulos partidos, pies de figura, portadilla, ilustraciones a página completa en página propia, guionización del lector si el libro la usa; la apertura baja se limita a 4 em. **Estructura**: `epub:type` en `<body>` (frontmatter/bodymatter/backmatter + tipo), `landmarks`, `lang`/`xml:lang`, índice enlazado en la sección Índice. **Metadatos** (`epub-metadata.ts`): `urn:isbn` o `urn:uuid`, título y subtítulo, autor (`aut`), editorial, fecha, descripción, palabras clave, ISBN impreso (`dc:source`), serie (`belongs-to-collection`) y accesibilidad (`accessMode`, `accessModeSufficient`, `accessibilityFeature`, `accessibilityHazard`, `accessibilitySummary` generado o propio; sin declarar conformidad). Portada declarada (`cover-image` + `<meta name="cover">`: la de `book.coverAssetId` o la primera imagen de la Portada). TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
 | **DOCX** | `docx` | Word compatible. Estilos de párrafo, headings, imágenes embebidas |
 | **Markdown** | Serialización pura JS | Frontmatter YAML, un archivo con todas las secciones |
 

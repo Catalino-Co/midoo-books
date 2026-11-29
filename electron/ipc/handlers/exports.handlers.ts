@@ -19,6 +19,7 @@ import { BlockRepo, BookRepo, ExportRepo } from '../../database/repositories/ind
 import { uiUrl } from '../../main/ui-origin';
 import { exportReadyTimeoutMs } from '../../lib/export-timeout';
 import { applyPdfMetadata } from '../../lib/pdf-metadata';
+import { normalizeIsbn, parsePublicationMetadata } from '../../../src/lib/core/editorial/publication-metadata';
 import type { CreateExportJobInput, UpdateExportJobInput } from '../../../src/lib/core/domain/export';
 
 // ─── Tipo de opciones de render PDF ──────────────────────────────────────────
@@ -112,10 +113,14 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
     try {
       const book = BookRepo.getBookById(bookId);
       if (!book) return raw;
+      const pub = parsePublicationMetadata(book.publicationJson);
+      const isbn = normalizeIsbn(safeFormat === 'print' ? (pub.isbnPrint || pub.isbn) : (pub.isbn || pub.isbnPrint));
       const enriched = await applyPdfMetadata(raw, {
         title: book.subtitle?.trim() ? `${book.title} — ${book.subtitle}` : book.title,
         author: book.authorName,
         subject: book.description || book.subtitle,
+        // El PDF no tiene campo de ISBN: va entre las palabras clave (así lo leen las tiendas).
+        keywords: [...pub.keywords, ...(isbn ? [`ISBN ${isbn}`] : [])],
         language: book.languageCode,
       });
       return Buffer.from(enriched);

@@ -12,6 +12,7 @@ import {
   DEFAULT_BOOK_FONT_STACK,
   imageCaptionCss,
   textBlockCss,
+  textBlockInnerHtml,
   textBlockTag,
 } from './block-render-css';
 import { breakCutCandidates, materializeTrailingSoftHyphenInline } from './hyphenation';
@@ -71,8 +72,11 @@ export function clearMeasurementCache(): void {
 }
 
 /** Mismo contenido que pinta BookPage: Markdown en línea → HTML (o texto si no hay marcas). */
-function setInlineContent(el: HTMLElement, text: string): void {
-  if (hasInlineMarkup(text)) el.innerHTML = renderInlineHtml(text);
+function setInlineContent(el: HTMLElement, text: string, style?: BookStyleDefinition, continued = false): void {
+  // Versalitas del arranque de capítulo: el mismo HTML que pinta BookPage.
+  if (style?.leadSmallCaps && !continued) el.innerHTML = textBlockInnerHtml(text, style, continued);
+  // Siempre el mismo HTML que pinta BookPage (incluye las rayas pegadas a su palabra).
+  else if (hasInlineMarkup(text) || text.includes('—')) el.innerHTML = renderInlineHtml(text);
   else el.textContent = text;
 }
 
@@ -436,7 +440,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
   ): HTMLElement {
     this.host.innerHTML = '';
     const element = document.createElement('p');
-    setInlineContent(element, text);
+    setInlineContent(element, text, style, continuedFromPreviousPage);
     element.style.cssText = textBlockCss('PARAGRAPH', style, {
       continuedFromPreviousPage,
       continuesOnNextPage,
@@ -466,7 +470,7 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
     const wrapper = document.createElement('div');
     wrapper.style.display = 'flow-root';
     const element = document.createElement(this.tagNameForBlock(blockType));
-    setInlineContent(element, text);
+    setInlineContent(element, text, style, continuedFromPreviousPage);
     element.style.cssText = textBlockCss(blockType, style, {
       continuedFromPreviousPage,
       continuesOnNextPage,

@@ -27,6 +27,8 @@
  *   v15 — limpieza de filas huérfanas; desde aquí PRAGMA foreign_keys = ON
  *   v16 — layout_settings.code_config_json (bloques de código: tema, acento, columnas)
  *   v17 — layout_settings.components_config_json (cajas, tablas y figuras)
+ *   v18 — book_projects.publication_json (ISBN, editorial, serie…) y
+ *         layout_settings.typography_config_json (sangría del primer párrafo, versalitas)
  *
  * Cada migración se ejecuta en su propia transacción: si falla, la BD queda como
  * estaba (y connection.ts guarda una copia antes de migrar). Las migraciones se
@@ -873,6 +875,21 @@ const migrations: Migration[] = [
       db.run(`ALTER TABLE layout_settings ADD COLUMN components_config_json TEXT`);
       db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('schemaVersion', '17')`);
       console.log('[DB] v17: layout_settings — components_config_json.');
+    },
+  },
+
+  // ── v18: datos de publicación del libro y tipografía del texto ────────────────
+  {
+    version: 18,
+    name: 'publication_and_typography',
+    up: (db) => {
+      db.run(`ALTER TABLE book_projects ADD COLUMN publication_json TEXT`);
+      db.run(`ALTER TABLE layout_settings ADD COLUMN typography_config_json TEXT`);
+      // first_line_indent existía (5 mm por defecto) pero no se aplicaba. Al empezar a
+      // aplicarse, los libros existentes conservan su aspecto: sangría 0.
+      db.run(`UPDATE layout_settings SET first_line_indent = 0`);
+      db.run(`INSERT OR REPLACE INTO app_settings (key, value) VALUES ('schemaVersion', '18')`);
+      console.log('[DB] v18: book_projects.publication_json · layout_settings.typography_config_json.');
     },
   },
 

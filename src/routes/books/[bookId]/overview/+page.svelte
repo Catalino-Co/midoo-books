@@ -1,4 +1,7 @@
 <script lang="ts">
+  import {
+    isValidIsbn, isValidPublicationDate, parsePublicationMetadata, serializePublicationMetadata, splitKeywords,
+  } from '$lib/core/editorial/publication-metadata';
   import { onMount } from 'svelte';
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
@@ -22,6 +25,26 @@
   let description  = $state('');
   let languageCode = $state('es');
   let status       = $state<BookStatus>('draft');
+  // Datos de publicación (publication-metadata.ts)
+  let isbn            = $state('');
+  let isbnPrint       = $state('');
+  let publisher       = $state('');
+  let publicationDate = $state('');
+  let edition         = $state('');
+  let seriesName      = $state('');
+  let seriesNumber    = $state('');
+  let keywordsText    = $state('');
+  let a11ySummary     = $state('');
+  let isbnOk      = $derived(isValidIsbn(isbn));
+  let isbnPrintOk = $derived(isValidIsbn(isbnPrint));
+  let dateOk      = $derived(isValidPublicationDate(publicationDate));
+  /** publicationJson que resultaría del formulario. */
+  let publicationJson = $derived(serializePublicationMetadata({
+    isbn: isbn.trim(), isbnPrint: isbnPrint.trim(), publisher: publisher.trim(),
+    publicationDate: publicationDate.trim(), edition: edition.trim(),
+    seriesName: seriesName.trim(), seriesNumber: seriesNumber.trim(),
+    keywords: splitKeywords(keywordsText), accessibilitySummary: a11ySummary.trim(),
+  }));
 
   // Estado de guardado
   let saving      = $state(false);
@@ -44,7 +67,8 @@
       authorName   !== book.authorName  ||
       description  !== book.description ||
       languageCode !== book.languageCode ||
-      status       !== book.status
+      status       !== book.status ||
+      publicationJson !== serializePublicationMetadata(parsePublicationMetadata(book.publicationJson ?? null))
     )
   );
 
@@ -77,12 +101,23 @@
     description  = b.description  ?? '';
     languageCode = b.languageCode ?? 'es';
     status       = b.status       ?? 'draft';
+    const pub = parsePublicationMetadata(b.publicationJson ?? null);
+    isbn = pub.isbn; isbnPrint = pub.isbnPrint; publisher = pub.publisher;
+    publicationDate = pub.publicationDate; edition = pub.edition;
+    seriesName = pub.seriesName; seriesNumber = pub.seriesNumber;
+    keywordsText = pub.keywords.join(', '); a11ySummary = pub.accessibilitySummary;
   }
 
   // ── Guardar ───────────────────────────────────────────────────────────────
   async function handleSave(e?: SubmitEvent | MouseEvent) {
     e?.preventDefault();
     if (!isDirty || saving) return;
+    if (!isbnOk || !isbnPrintOk || !dateOk) {
+      saveError = !dateOk
+        ? 'La fecha de publicación debe ser AAAA, AAAA-MM o AAAA-MM-DD.'
+        : 'Revisa el ISBN: el dígito de control no cuadra (ISBN-10 o ISBN-13).';
+      return;
+    }
     saving      = true;
     saveError   = null;
     saveSuccess = false;
@@ -94,6 +129,7 @@
         description:  description.trim(),
         languageCode,
         status,
+        publicationJson,
       });
       if (updated) {
         book = updated;
@@ -299,6 +335,59 @@
               disabled={saving}
             ></textarea>
             <span class="field-hint">{description.length}/1000</span>
+          </div>
+        </section>
+
+        <!-- ── Sección: Publicación ───────────────────────────────────────── -->
+        <section class="form-section">
+          <h2 class="form-section-title">Publicación</h2>
+          <p class="import-manuscript-lead">Van al EPUB (y a las tiendas que lo leen), al PDF y al DOCX. Todo es opcional.</p>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="ov-isbn">ISBN del ebook</label>
+              <input id="ov-isbn" class="field-input" bind:value={isbn} placeholder="978-…" disabled={saving} aria-invalid={!isbnOk} />
+              {#if !isbnOk}<span class="field-hint field-hint--error">El dígito de control no cuadra.</span>{/if}
+            </div>
+            <div class="field">
+              <label class="field-label" for="ov-isbn-print">ISBN impreso</label>
+              <input id="ov-isbn-print" class="field-input" bind:value={isbnPrint} placeholder="978-…" disabled={saving} aria-invalid={!isbnPrintOk} />
+              {#if !isbnPrintOk}<span class="field-hint field-hint--error">El dígito de control no cuadra.</span>{/if}
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="ov-publisher">Editorial / sello</label>
+              <input id="ov-publisher" class="field-input" bind:value={publisher} disabled={saving} />
+            </div>
+            <div class="field">
+              <label class="field-label" for="ov-date">Fecha de publicación</label>
+              <input id="ov-date" class="field-input" bind:value={publicationDate} placeholder="2026-11-29" disabled={saving} aria-invalid={!dateOk} />
+              {#if !dateOk}<span class="field-hint field-hint--error">AAAA, AAAA-MM o AAAA-MM-DD.</span>{/if}
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label class="field-label" for="ov-series">Serie / colección</label>
+              <input id="ov-series" class="field-input" bind:value={seriesName} disabled={saving} />
+            </div>
+            <div class="field">
+              <label class="field-label" for="ov-series-n">Número en la serie</label>
+              <input id="ov-series-n" class="field-input" bind:value={seriesNumber} placeholder="1" disabled={saving} />
+            </div>
+            <div class="field">
+              <label class="field-label" for="ov-edition">Edición</label>
+              <input id="ov-edition" class="field-input" bind:value={edition} placeholder="Primera edición" disabled={saving} />
+            </div>
+          </div>
+          <div class="field field--full">
+            <label class="field-label" for="ov-keywords">Palabras clave</label>
+            <input id="ov-keywords" class="field-input" bind:value={keywordsText} placeholder="novela histórica, Roma, misterio" disabled={saving} />
+            <span class="field-hint">Separadas por comas.</span>
+          </div>
+          <div class="field field--full">
+            <label class="field-label" for="ov-a11y">Resumen de accesibilidad</label>
+            <textarea id="ov-a11y" class="field-input field-textarea" rows={2} bind:value={a11ySummary} disabled={saving}
+              placeholder="Vacío = se genera según el contenido (texto adaptable, índice navegable, texto alternativo de las imágenes…)"></textarea>
           </div>
         </section>
 
@@ -774,4 +863,5 @@
     gap: 10px;
     justify-content: flex-end;
   }
+  .field-hint--error { color: #ff9b8f; }
 </style>

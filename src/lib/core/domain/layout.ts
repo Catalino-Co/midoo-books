@@ -81,6 +81,8 @@ export interface LayoutSettings {
   codeConfigJson:           string | null;
   /** Cajas, tablas y figuras (components-config.ts). null = valores por defecto. */
   componentsConfigJson:     string | null;
+  /** Sangría del primer párrafo y versalitas al empezar capítulo (typography-config.ts). null = por defecto. */
+  typographyConfigJson:     string | null;
 
   createdAt:                string;
   updatedAt:                string;
@@ -122,7 +124,7 @@ export const DEFAULT_LAYOUT_SETTINGS: Omit<LayoutSettings, 'id' | 'bookId' | 'cr
   bodyFontSize:             11,
   bodyLineHeight:           1.5,
   paragraphSpacing:         6,
-  firstLineIndent:          5,
+  firstLineIndent:          0,
   showPageNumbers:          true,
   pageNumberStart:          1,
   frontmatterNumberingStyle:'roman-lower',
@@ -139,4 +141,5 @@ export const DEFAULT_LAYOUT_SETTINGS: Omit<LayoutSettings, 'id' | 'bookId' | 'cr
   pageBackgroundJson:       null,
   codeConfigJson:           null,
   componentsConfigJson:     null,
+  typographyConfigJson:     null,
 };

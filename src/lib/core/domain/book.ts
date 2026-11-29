@@ -49,6 +49,8 @@ export interface BookProject {
   languageCode: string;       // ISO 639-1, ej. 'es', 'en', 'fr'
   status:       BookStatus;
   coverAssetId: string | null; // FK → Asset.id, puede ser null
+  /** ISBN, editorial, serie, palabras clave… (publication-metadata.ts). null = sin datos. */
+  publicationJson?: string | null;
   createdAt:    string;        // ISO 8601
   updatedAt:    string;        // ISO 8601
 }
@@ -75,6 +77,7 @@ export interface UpdateBookProjectInput {
   languageCode?: string;
   status?:       BookStatus;
   coverAssetId?: string | null;
+  publicationJson?: string | null;
 }
 
 // ─── Valor por defecto ────────────────────────────────────────────────────────

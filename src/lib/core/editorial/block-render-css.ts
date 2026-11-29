@@ -14,6 +14,8 @@
 import type { DocumentBlock } from '$lib/core/domain/block';
 import type { LayoutSettings } from '$lib/core/domain/layout';
 import { buildBookStyleCss, type BookStyleDefinition } from './book-styles';
+import { renderInlineHtml } from './inline-markdown';
+import { wrapLeadingWords } from './paragraph-typography';
 
 /** Fuente por defecto del libro si LayoutSettings.bodyFontFamily está vacío. */
 export const DEFAULT_BOOK_FONT_STACK = "Georgia, 'Times New Roman', serif";
@@ -87,6 +89,8 @@ export function textBlockCss(
     ...style,
     marginTop:    options.continuedFromPreviousPage ? 0 : style.marginTop,
     marginBottom: options.continuesOnNextPage ? 0 : style.marginBottom,
+    // La continuación de un párrafo partido entre páginas no se sangra.
+    textIndent:   options.continuedFromPreviousPage ? 0 : style.textIndent,
   };
   return [TEXT_BASE_CSS, blockTypeCss(blockType), buildBookStyleCss(effective)]
     .filter(Boolean)
@@ -110,6 +114,15 @@ export function imageCaptionCss(variant: 'centered' | 'bar' = 'centered', accent
     ? [...base, 'text-align:left', 'font-style:normal', 'padding-left:2mm', `border-left:2pt solid ${accent}`]
     : [...base, 'text-align:center', 'font-style:italic']
   ).join(';');
+}
+
+/**
+ * Contenido de un bloque de texto (Markdown en línea → HTML) con las versalitas del
+ * arranque de capítulo. Lo usan el medidor y BookPage: mismo HTML, misma altura.
+ */
+export function textBlockInnerHtml(text: string, style: BookStyleDefinition, continuedFromPreviousPage = false): string {
+  const html = renderInlineHtml(text);
+  return style.leadSmallCaps && !continuedFromPreviousPage ? wrapLeadingWords(html, style.leadSmallCaps) : html;
 }
 
 /** Etiqueta HTML semántica por tipo de bloque de texto. */

@@ -8,6 +8,9 @@
  *   - «Devocional»: mismo formato, papel con cuadrícula tenue, etiqueta «Día {n}»,
  *     cita bíblica anclada al pie, página de oración y laurel en el pie, sin folio.
  *
+ *   - «Novela»: solo texto, EB Garamond, sangría de primera línea sin espacio entre
+ *     párrafos, apertura de capítulo a un tercio de página, versalitas al empezar,
+ *     separador de escena «⁂», cabecera libro/capítulo. 5×8, 5,5×8,5, 6×9 in y A5.
  *   - «Libro técnico»: el diseño de «PostgreSQL Functions» (Source Serif 4, Inter y
  *     JetBrains Mono, código oscuro, 9 tipos de caja, Partes, índice de dos niveles,
  *     cabecera «etiqueta | título»). Tres familias de formato: 7 × 10 in, 6 × 9 in y A5;
@@ -38,13 +41,14 @@ import { serializeBadgeContent, serializeVerseContent, DEFAULT_BADGE_CONTENT } f
 import { mergeAnchorIntoMetadata } from './block-placement';
 import { mergeLayoutIntoMetadata } from './block-layout';
 import { serializeTocConfig } from './toc-model';
+import { serializeTypographyConfig } from './typography-config';
 import { serializeCodeConfig, serializeCodeContent, DEFAULT_CODE_CONFIG } from './code-content';
 import { DEFAULT_COMPONENTS_CONFIG, serializeComponentsConfig } from './components-config';
 import { serializeCalloutContent } from './callout-html';
 import { mergeSectionStructure } from './section-structure';
 import type { PageSizePresetId } from '$lib/core/domain/layout';
 
-export type BookTemplateId = 'blank' | 'illustrated-novel' | 'devotional' | 'technical';
+export type BookTemplateId = 'blank' | 'novel' | 'illustrated-novel' | 'devotional' | 'technical';
 
 export interface TemplateBlock {
   blockType: BlockType;
@@ -364,6 +368,145 @@ const DEVOTIONAL: BookTemplate = {
   },
 };
 
+// ─── Novela (solo texto) ─────────────────────────────────────────────────────
+
+const NOVEL_SERIF = "'EB Garamond', Garamond, 'Times New Roman', serif";
+const NOVEL_INK = '#1D1B19';
+
+interface NovelFormatSpec extends TemplateFormat {
+  preset: PageSizePresetId;
+  widthMm: number;
+  heightMm: number;
+  margins: { top: number; bottom: number; inside: number; outside: number };
+  body: number;
+}
+
+export const NOVEL_FORMATS: NovelFormatSpec[] = [
+  { id: '5.5x8.5', label: '5,5 × 8,5 in (140 × 216 mm) — el más común', preset: 'CUSTOM', widthMm: 139.7, heightMm: 215.9, margins: { top: 16, bottom: 18, inside: 18, outside: 14 }, body: 11 },
+  { id: '5x8', label: '5 × 8 in (127 × 203 mm) — bolsillo', preset: 'CUSTOM', widthMm: 127, heightMm: 203.2, margins: { top: 15, bottom: 17, inside: 17, outside: 13 }, body: 10.5 },
+  { id: '6x9', label: '6 × 9 in (152 × 229 mm)', preset: 'TRADE_6X9', widthMm: 152.4, heightMm: 228.6, margins: { top: 18, bottom: 20, inside: 19, outside: 15 }, body: 11.5 },
+  { id: 'a5', label: 'A5 (148 × 210 mm)', preset: 'A5', widthMm: 148, heightMm: 210, margins: { top: 16, bottom: 18, inside: 18, outside: 14 }, body: 11 },
+];
+
+export const NOVEL_FONTS = [
+  'eb-garamond-latin-400-normal.woff', 'eb-garamond-latin-400-italic.woff',
+  'eb-garamond-latin-600-normal.woff', 'eb-garamond-latin-600-italic.woff',
+  'eb-garamond-latin-700-normal.woff',
+];
+
+/** Ajustes de maqueta de la novela para una familia de formato. */
+export function novelLayout(formatId?: string): UpdateLayoutSettingsInput {
+  const f = NOVEL_FORMATS.find(x => x.id === formatId) ?? NOVEL_FORMATS[0]!;
+  const k = f.body / 11;
+  const pt = (v: number) => Math.round(v * k * 10) / 10;
+  // Apertura de capítulo: el título baja a un cuarto largo de la caja de texto.
+  const textHeightPt = (f.heightMm - f.margins.top - f.margins.bottom) * (72 / 25.4);
+  const sink = Math.round(textHeightPt * 0.26);
+  const base = { bodyFontSize: f.body, bodyLineHeight: 1.4, paragraphSpacing: 0 };
+  return {
+    pageSizePreset: f.preset,
+    pageUnit: 'mm',
+    pageWidth: f.widthMm,
+    pageHeight: f.heightMm,
+    marginTop: f.margins.top,
+    marginBottom: f.margins.bottom,
+    marginInside: f.margins.inside,
+    marginOutside: f.margins.outside,
+    facingPages: true,
+    bleedMm: 0,
+    bodyFontFamily: NOVEL_SERIF,
+    headingFontFamily: NOVEL_SERIF,
+    ...base,
+    firstLineIndent: Math.round(f.body * 0.42 * 10) / 10, // ≈ 1,2 em
+    typographyConfigJson: serializeTypographyConfig({ indentFirstParagraph: false, chapterOpening: 'small-caps', smallCapsWords: 4 }),
+    showPageNumbers: true,
+    frontmatterNumberingStyle: 'none',
+    showFooter: true,
+    showHeader: true,
+    hyphenate: true,
+    footerConfigJson: serializeFooterConfig({ folioStyle: 'plain', position: 'center', ornament: 'none' }),
+    headerConfigJson: serializeHeaderConfig({ content: 'alternate', position: 'center', uppercase: true, hideOnFirstPage: true }),
+    tocConfigJson: serializeTocConfig({ showTitle: true, titleText: 'Índice', showDotLeaders: false, headings: 'none', labelColumn: false }),
+    componentsConfigJson: serializeComponentsConfig({
+      ...DEFAULT_COMPONENTS_CONFIG,
+      headings: { chapterStyle: 'split', labelColor: '#6B635A', ruleColor: '#6B635A', rule: false },
+    }),
+    pageBackgroundJson: null,
+    stylesJson: buildStyles(base, {
+      TITLE: { fontSize: pt(28), fontWeight: 400, lineHeight: 1.1, textAlign: 'center', letterSpacing: 0.02, color: NOVEL_INK, marginTop: pt(40), marginBottom: pt(10) },
+      // Título 1 = apertura de capítulo: centrado y bajado; «Capítulo 3 — Nombre» se parte
+      // en etiqueta pequeña + nombre (sin filete).
+      HEADING_1: { fontSize: pt(19), fontWeight: 400, lineHeight: 1.2, textAlign: 'center', color: NOVEL_INK, marginTop: sink, marginBottom: pt(30) },
+      HEADING_2: { fontSize: pt(13), fontWeight: 400, lineHeight: 1.25, textAlign: 'center', textTransform: 'none', color: NOVEL_INK, marginTop: pt(18), marginBottom: pt(10) },
+      HEADING_3: { fontSize: pt(11), fontWeight: 600, lineHeight: 1.3, textAlign: 'left', color: NOVEL_INK, marginTop: pt(12), marginBottom: pt(4) },
+      HEADING_4: { fontSize: pt(9), fontWeight: 400, lineHeight: 1.3, textAlign: 'center', textTransform: 'uppercase', letterSpacing: 0.2, color: '#6B635A', marginTop: pt(10), marginBottom: pt(6) },
+      PARAGRAPH: { fontSize: f.body, lineHeight: 1.4, textAlign: 'justify', marginTop: 0, marginBottom: 0, color: NOVEL_INK },
+      QUOTE: { fontSize: pt(10.5), lineHeight: 1.4, textAlign: 'justify', marginTop: pt(8), marginBottom: pt(8), color: NOVEL_INK },
+      CENTERED_PHRASE: { fontSize: f.body, lineHeight: 1.4, marginTop: pt(6), marginBottom: pt(6), color: NOVEL_INK },
+      LIST: { fontSize: f.body, lineHeight: 1.4, marginTop: pt(4), marginBottom: pt(4), color: NOVEL_INK },
+      TOC_ENTRY: { fontSize: f.body, lineHeight: 1.6, color: NOVEL_INK },
+    }),
+  };
+}
+
+const NOVEL_TEXT = [
+  'Sustituye este texto por el primer capítulo. Las primeras palabras de cada capítulo van en versalitas y el párrafo empieza sin sangría; los siguientes llevan sangría y van seguidos, sin espacio entre ellos, como en una novela impresa.',
+  '—¿Y los diálogos? —preguntó ella.',
+  '—Con raya, como siempre —respondió él—. La sangría y la guionización se encargan del resto.',
+  'Puedes pegar el texto, importar un Markdown (cada # abre un capítulo) o escribir aquí. Para un cambio de escena, inserta un Separador: aparece el ornamento y el párrafo siguiente vuelve a empezar sin sangría.',
+];
+
+const NOVEL: BookTemplate = {
+  id: 'novel',
+  label: 'Novela',
+  description: 'Solo texto, para EPUB y PDF. EB Garamond, sangría sin espacio entre párrafos, apertura de capítulo baja con versalitas, separador de escena y cabecera libro/capítulo. En 5,5×8,5, 5×8, 6×9 in o A5.',
+  formats: NOVEL_FORMATS.map(f => ({ id: f.id, label: f.label })),
+  fonts: NOVEL_FONTS,
+  layout: (opts) => novelLayout(opts?.format),
+  scaffold: (ctx) => [
+    {
+      sectionType: 'TITLE_PAGE', title: 'Portadilla', includeInToc: false, startOnRightPage: true,
+      blocks: [{
+        blockType: 'TITLE_PAGE',
+        contentJson: serializeTitlePageContent({
+          seriesLabel: '', title: ctx.title, subtitle: ctx.subtitle,
+          authorLine: ctx.author, publisherInfo: '', textAlign: 'center',
+        }),
+      }],
+    },
+    {
+      sectionType: 'RIGHTS', title: 'Créditos', includeInToc: false, startOnRightPage: false,
+      blocks: [
+        { ...p(`© ${ctx.year} ${ctx.author || 'Autor'}. Todos los derechos reservados.`, 'rights'), metadataJson: anchored() },
+        { ...p('Ninguna parte de este libro puede reproducirse sin permiso escrito del autor.', 'rights'), metadataJson: anchored() },
+        { ...p(`Primera edición: ${ctx.year}.`, 'rights'), metadataJson: anchored() },
+      ],
+    },
+    {
+      sectionType: 'DEDICATION', title: 'Dedicatoria', includeInToc: false, startOnRightPage: true,
+      blocks: [p('*Para quien empiece a leer.*', 'dedication')],
+    },
+    { sectionType: 'TOC', title: 'Índice', includeInToc: false, startOnRightPage: true, blocks: [] },
+    ...[1, 2].map((n): TemplateSection => ({
+      sectionType: 'CHAPTER', title: `Capítulo ${n} — Título del capítulo`, includeInToc: true, startOnRightPage: false,
+      blocks: [
+        { blockType: 'HEADING_1', contentText: `Capítulo ${n} — Título del capítulo` },
+        ...NOVEL_TEXT.slice(0, 3).map(t => p(t)),
+        { blockType: 'SEPARATOR', contentJson: serializeSeparatorContent({ ornament: 'asterism' }) },
+        p(NOVEL_TEXT[3]!),
+        p(NOVEL_TEXT[0]!),
+      ],
+    })),
+    {
+      sectionType: 'AUTHOR_NOTE', title: 'Sobre el autor', includeInToc: true, startOnRightPage: false,
+      blocks: [
+        { blockType: 'HEADING_1', contentText: 'Sobre el autor' },
+        p(`${ctx.author || 'Nombre del autor'} escribe…`),
+      ],
+    },
+  ],
+};
+
 // ─── Libro técnico ───────────────────────────────────────────────────────────
 
 const TECH_SERIF = "'Source Serif 4', Georgia, 'Times New Roman', serif";
@@ -444,7 +587,7 @@ export function technicalLayout(formatId?: string): UpdateLayoutSettingsInput {
         ...DEFAULT_COMPONENTS_CONFIG.callouts,
         produccion: { ...DEFAULT_COMPONENTS_CONFIG.callouts.produccion!, label: 'EN LA PLANTA' },
       },
-      headings: { chapterStyle: 'split', labelColor: '#C8642A', ruleColor: '#C8642A' },
+      headings: { chapterStyle: 'split', labelColor: '#C8642A', ruleColor: '#C8642A', rule: true },
       figures: { numbering: 'chapter', label: 'Figura', captionStyle: 'bar', accent: '#C8642A' },
     }),
     pageBackgroundJson: null,
@@ -557,7 +700,7 @@ const TECHNICAL: BookTemplate = {
   ],
 };
 
-export const BOOK_TEMPLATES: BookTemplate[] = [BLANK, ILLUSTRATED_NOVEL, DEVOTIONAL, TECHNICAL];
+export const BOOK_TEMPLATES: BookTemplate[] = [BLANK, NOVEL, ILLUSTRATED_NOVEL, DEVOTIONAL, TECHNICAL];
 
 export function getBookTemplate(id: BookTemplateId): BookTemplate {
   return BOOK_TEMPLATES.find(t => t.id === id) ?? BLANK;

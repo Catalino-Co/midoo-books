@@ -130,6 +130,7 @@ export function updateLayoutSettings(
   if ('pageBackgroundJson' in input) { fields.push('page_background_json = ?'); values.push(input.pageBackgroundJson ?? null); }
   if ('codeConfigJson' in input) { fields.push('code_config_json = ?'); values.push(input.codeConfigJson ?? null); }
   if ('componentsConfigJson' in input) { fields.push('components_config_json = ?'); values.push(input.componentsConfigJson ?? null); }
+  if ('typographyConfigJson' in input) { fields.push('typography_config_json = ?'); values.push(input.typographyConfigJson ?? null); }
 
   if (fields.length === 0) return existing;
 

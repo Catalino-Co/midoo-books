@@ -137,6 +137,7 @@ export function updateBook(
   if (input.languageCode !== undefined) { fields.push('language_code = ?');   values.push(input.languageCode); }
   if (input.status       !== undefined) { fields.push('status = ?');          values.push(input.status); }
   if ('coverAssetId' in input)          { fields.push('cover_asset_id = ?');  values.push(input.coverAssetId ?? null); }
+  if ('publicationJson' in input)       { fields.push('publication_json = ?'); values.push(input.publicationJson ?? null); }
 
   if (fields.length === 0) return existing; // Nada que actualizar
 

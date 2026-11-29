@@ -54,6 +54,8 @@ export interface ComponentsConfig {
     chapterStyle: 'plain' | 'split';
     labelColor: string;
     ruleColor: string;
+    /** Filete bajo el título partido (libro técnico sí; novela no). */
+    rule: boolean;
   };
   figures: {
     numbering: FigureNumbering;
@@ -85,7 +87,7 @@ export const DEFAULT_COMPONENTS_CONFIG: ComponentsConfig = {
     background: '#13243A', accent: '#E08A3C', labelColor: '#F2B880', titleColor: '#FFFFFF',
     subtitleColor: '#B8CADB', rule: '#34506F', listText: '#E6EEF6',
   },
-  headings: { chapterStyle: 'plain', labelColor: '#C8642A', ruleColor: '#C8642A' },
+  headings: { chapterStyle: 'plain', labelColor: '#C8642A', ruleColor: '#C8642A', rule: true },
   figures: { numbering: 'none', label: 'Figura', captionStyle: 'centered', accent: '#C8642A' },
 };
 
@@ -157,6 +159,7 @@ export function parseComponentsConfig(json: string | null | undefined): Componen
       chapterStyle: hd.chapterStyle === 'split' ? 'split' : 'plain',
       labelColor: hex(hd.labelColor, d.headings.labelColor),
       ruleColor: hex(hd.ruleColor, d.headings.ruleColor),
+      rule: hd.rule !== false,
     },
     figures: {
       numbering: f.numbering === 'book' || f.numbering === 'chapter' || f.numbering === 'none' ? f.numbering : d.figures.numbering,

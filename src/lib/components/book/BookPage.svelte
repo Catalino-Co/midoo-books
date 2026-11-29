@@ -43,6 +43,7 @@
     imageCaptionCss,
     IMAGE_BLOCK_MARGIN_PT,
     textBlockCss,
+    textBlockInnerHtml,
     textBlockTag,
   } from '$lib/core/editorial/block-render-css';
   import { assetDisplayUrl } from '$lib/services/assets.service';
@@ -132,10 +133,23 @@
       pl.block,
     );
     if (!style) return '';
-    return textBlockCss(pl.block.blockType, style, {
+    return textBlockCss(pl.block.blockType, withParagraphTreatment(pl, style), {
       continuedFromPreviousPage: pl.debugMeta?.continuedFromPreviousPage ?? false,
       continuesOnNextPage:       pl.debugMeta?.continuesOnNextPage ?? false,
     });
+  }
+
+  /** Sangría y versalitas que decidió el motor (paragraph-typography.ts). */
+  function withParagraphTreatment(pl: PlacedBlock, style: BookStyleDefinition): BookStyleDefinition {
+    return pl.textIndentMm || pl.leadSmallCaps
+      ? { ...style, textIndent: pl.textIndentMm ?? 0, leadSmallCaps: pl.leadSmallCaps ?? 0 }
+      : style;
+  }
+
+  /** Contenido de un bloque de texto: mismo HTML que mide el motor. */
+  function textInnerHtml(pl: PlacedBlock): string {
+    if (!pl.leadSmallCaps || !pl.block) return renderInlineHtml(bodyText(pl));
+    return textBlockInnerHtml(bodyText(pl), { ...bookStyles.PARAGRAPH, leadSmallCaps: pl.leadSmallCaps }, pl.debugMeta?.continuedFromPreviousPage ?? false);
   }
 
   let codeConfig = $derived(parseCodeConfig(settings.codeConfigJson));
@@ -599,7 +613,7 @@
               {@html splitTitleHtml(pl)}
             {:else}
               <!-- Markdown en línea (negrita, cursiva, código, enlaces): mismo HTML que mide el motor. -->
-              <svelte:element this={textBlockTag(pl.block.blockType)} role={isCoverPage ? 'none' : undefined} style={textCss(pl)}>{@html renderInlineHtml(bodyText(pl))}</svelte:element>
+              <svelte:element this={textBlockTag(pl.block.blockType)} role={isCoverPage ? 'none' : undefined} style={textCss(pl)}>{@html textInnerHtml(pl)}</svelte:element>
             {/if}
           </div>
 

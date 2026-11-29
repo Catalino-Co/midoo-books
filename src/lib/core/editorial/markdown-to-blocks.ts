@@ -13,6 +13,7 @@ import { codeContentFromFenceInfo, serializeCodeContent } from './code-content';
 import { serializeTableMarkdown } from './table-html';
 import { serializeCalloutContent } from './callout-html';
 import { normalizeCalloutKind } from './components-config';
+import { serializeSeparatorContent } from './separator-content';
 
 /** Borrador listo para CreateBlockInput (sin sectionId). */
 export interface MarkdownBlockDraft {
@@ -169,9 +170,14 @@ function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[], opts: Mark
         });
         break;
       }
-      case 'hr':
-        out.push({ blockType: 'SEPARATOR', contentText: '' });
+      case 'hr': {
+        // «* * *» (o «***») es el cambio de escena de una novela → asterismo; «---», filete.
+        const raw = String(t.raw ?? '').trim();
+        out.push(/^\*/.test(raw)
+          ? { blockType: 'SEPARATOR', contentText: '', contentJson: serializeSeparatorContent({ ornament: 'asterism' }) }
+          : { blockType: 'SEPARATOR', contentText: '' });
         break;
+      }
       case 'html': {
         const raw = String(t.raw ?? '').trim();
         if (/^<!--\s*(pagebreak|page-break|PAGE_BREAK)\s*-->$/i.test(raw)) out.push({ blockType: 'PAGE_BREAK', contentText: '' });

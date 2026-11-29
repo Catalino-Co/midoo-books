@@ -43,6 +43,12 @@ export interface BookStyleDefinition {
   marginBottom: number;
   color: string | null;
   maxWidth: number | null;
+  /**
+   * Calculados al maquetar, nunca guardados en stylesJson (paragraph-typography.ts):
+   * sangría de primera línea en mm y palabras iniciales en versalitas.
+   */
+  textIndent?: number;
+  leadSmallCaps?: number;
 }
 
 export type BookStyleMap = Record<BookStyleRole, BookStyleDefinition>;
@@ -234,7 +240,8 @@ function normalizeStyleDefinition(
     fontFamily,
     letterSpacing: clamp(letterSpacing, -0.1, 0.4),
     textTransform: isTextTransform(raw?.textTransform) ? raw.textTransform : base.textTransform,
-    marginTop: clamp(marginTop, 0, 72),
+    // Hasta 240 pt: la apertura de capítulo de una novela baja el título a un tercio de página.
+    marginTop: clamp(marginTop, 0, 240),
     marginBottom: clamp(marginBottom, 0, 72),
     color,
     maxWidth: maxWidth == null ? null : clamp(maxWidth, 20, 100),
@@ -677,6 +684,7 @@ export function buildBookStyleCss(
     parts.push(`margin-bottom:${style.marginBottom}pt`);
   }
   if (style.color) parts.push(`color:${style.color}`);
+  if (style.textIndent && style.textIndent > 0) parts.push(`text-indent:${style.textIndent}mm`);
   if (options.includeMaxWidth !== false && style.maxWidth != null) {
     parts.push(`max-width:${style.maxWidth}%`);
     if (style.textAlign === 'right') {

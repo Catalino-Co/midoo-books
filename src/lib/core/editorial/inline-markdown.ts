@@ -267,14 +267,25 @@ export interface RenderInlineOptions {
 }
 
 /** HTML escapado con <strong>, <em>, <code> y <a>. Mismo HTML para medir y pintar. */
+/**
+ * Raya de diálogo e inciso pegada a su palabra: «—dijo», «Tomás—.» no se separan al
+ * final de renglón (Chromium permite cortar antes y después de «—»). Cada palabra con
+ * raya va en un <span> sin corte; el texto visible no cambia.
+ */
+function keepDashesWithWords(escaped: string, bare: boolean): string {
+  if (!escaped.includes('—')) return escaped;
+  const open = bare ? '<span class="nw">' : '<span style="white-space:nowrap">';
+  return escaped.replace(/[^\s]+/g, tok => (tok.length > 1 && tok.includes('—') ? `${open}${tok}</span>` : tok));
+}
+
 export function renderInlineHtml(src: string, opts: RenderInlineOptions = {}): string {
   if (!src) return '';
-  if (!hasInlineMarkup(src)) return escHtml(src);
+  if (!hasInlineMarkup(src)) return keepDashesWithWords(escHtml(src), !!opts.bare);
   const codeCss = opts.bare ? '' : ` style="${opts.codeCss ?? INLINE_CODE_CSS}"`;
   const linkCss = opts.bare ? '' : ` style="${LINK_CSS}"`;
   let html = '';
   for (const seg of parseInline(src)) {
-    let h = escHtml(seg.text);
+    let h = seg.code ? escHtml(seg.text) : keepDashesWithWords(escHtml(seg.text), !!opts.bare);
     if (seg.code) h = `<code${codeCss}>${h}</code>`;
     if (seg.em) h = `<em>${h}</em>`;
     if (seg.strong) h = `<strong>${h}</strong>`;

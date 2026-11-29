@@ -20,12 +20,17 @@ import type { DocumentBlock }  from '$lib/core/domain/block';
 import type { Asset }          from '$lib/core/domain/asset';
 import type { ExportJob, ExportType, CreateExportJobInput, UpdateExportJobInput } from '$lib/core/domain/export';
 import { bookToMarkdown }      from '$lib/core/editorial/blocks-to-markdown';
-import { resolveBookStyles }   from '$lib/core/editorial/book-styles';
+import { resolveBookStyles, resolveEffectiveBookStyleForBlock } from '$lib/core/editorial/book-styles';
+import { paragraphTreatments, wrapLeadingWords, type ParagraphTreatment } from '$lib/core/editorial/paragraph-typography';
+import { parseTypographyConfig } from '$lib/core/editorial/typography-config';
+import { epubBodyClass, epubDesignCss, epubMatter, epubSectionType } from '$lib/core/editorial/epub-design';
+import { epubIdentifier, epubMetadataLines } from '$lib/core/editorial/epub-metadata';
+import { parsePublicationMetadata } from '$lib/core/editorial/publication-metadata';
 import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
 import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
 import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/separator-content';
-import { applyBadgeNumbering, parseVerseContent } from '$lib/core/editorial/composite-blocks';
-import { inlinePlainText, parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inline-markdown';
+import { applyBadgeNumbering, parseBadgeContent, parseVerseContent } from '$lib/core/editorial/composite-blocks';
+import { inlinePlainText, parseInline, renderInlineHtml, safeHref, sliceInline } from '$lib/core/editorial/inline-markdown';
 import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
 import { parseCodeConfig, parseCodeContent, type CodeConfig } from '$lib/core/editorial/code-content';
 import { codeLinesHtml } from '$lib/core/editorial/code-html';
@@ -33,8 +38,10 @@ import { calloutStyleFor, parseComponentsConfig, type ComponentsConfig } from '$
 import { parseCalloutBody, parseCalloutContent, type CalloutPart } from '$lib/core/editorial/callout-html';
 import { parseTableContent, parseTableMarkdown } from '$lib/core/editorial/table-html';
 import { parseImageBlockContent } from '$lib/core/editorial/image-block-content';
+import { parseTitlePageContent } from '$lib/core/editorial/title-page-content';
 import { applyFigureNumbering } from '$lib/core/editorial/figure-numbering';
-import { parseSectionStructure, sectionLabelParts } from '$lib/core/editorial/section-structure';
+import { parseSectionStructure, sectionLabelParts, splitTitleParts } from '$lib/core/editorial/section-structure';
+import { parseTocConfig, type TocConfig } from '$lib/core/editorial/toc-model';
 
 // ─── Tipo agregado ────────────────────────────────────────────────────────────
 
@@ -44,6 +51,16 @@ export interface BookExportData {
   sections: DocumentSection[];
   blocksBySectionId: Record<string, DocumentBlock[]>;
   assets: Asset[];
+}
+
+/** Lo que una sección del EPUB necesita además de sus bloques. */
+interface EpubSectionContext {
+  /** Sangría y versalitas por id de párrafo. */
+  treatments: Map<string, ParagraphTreatment>;
+  /** Índice enlazado para la sección TOC (vacío en las demás). */
+  tocHtml: string;
+  /** Idioma del libro (lang / xml:lang). */
+  lang?: string;
 }
 
 // ─── Carga de datos ───────────────────────────────────────────────────────────
@@ -159,16 +176,22 @@ function blocksToXhtml(
   assetFilenames: Map<string, string>,
   codeConfig: CodeConfig,
   components: ComponentsConfig,
+  ctx: EpubSectionContext = { treatments: new Map(), tocHtml: '' },
 ): string {
   const lines: string[] = [];
+  const lang = xmlEsc(ctx.lang || 'es');
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
   lines.push('<!DOCTYPE html>');
-  lines.push('<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">');
+  lines.push(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${lang}" xml:lang="${lang}">`);
   lines.push('<head>');
   lines.push(`  <title>${xmlEsc(section.title ?? '')}</title>`);
   lines.push('  <link rel="stylesheet" type="text/css" href="../styles/main.css"/>');
   lines.push('</head>');
-  lines.push('<body>');
+  const sType = epubSectionType(section.sectionType);
+  lines.push(`<body class="${epubBodyClass(section.sectionType)}" epub:type="${epubMatter(section.sectionType)}${sType ? ` ${sType}` : ''}">`);
+
+  // Índice: lista enlazada en el propio libro (además del nav del lector).
+  if (section.sectionType === 'TOC' && ctx.tocHtml) lines.push(ctx.tocHtml);
 
   // Parte: página separadora con etiqueta, título y subtítulo.
   if (section.sectionType === 'PART') {
@@ -186,11 +209,28 @@ function blocksToXhtml(
     // Formato en línea → <strong>/<em>/<code>/<a> (sin estilos en línea: van en main.css).
     const rich = inlineXhtml(b.contentText ?? '');
     switch (b.blockType) {
-      case 'HEADING_1': lines.push(`  <h1>${rich}</h1>`); break;
+      case 'HEADING_1': {
+        // Título partido «CAPÍTULO 9 / Nombre» con filete, como en el PDF.
+        const parts = components.headings.chapterStyle === 'split' ? splitTitleParts(b, section.sectionType) : null;
+        if (parts?.label) lines.push(`  <h1 class="chap"><span class="chap-label">${xmlEsc(parts.label)}</span> <span class="chap-name">${inlineXhtml(parts.name)}</span></h1>`);
+        else if (parts) lines.push(`  <h1 class="chap"><span class="chap-name">${rich}</span></h1>`);
+        else lines.push(`  <h1>${rich}</h1>`);
+        break;
+      }
       case 'HEADING_2': lines.push(`  <h2 id="h-${xmlEsc(b.id)}">${rich}</h2>`); break;
       case 'HEADING_3': lines.push(`  <h3>${rich}</h3>`); break;
       case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
-      case 'PARAGRAPH': lines.push(`  <p>${rich}</p>`); break;
+      case 'PARAGRAPH': {
+        // Sangría y versalitas: la misma decisión que el PDF (paragraph-typography.ts).
+        const t = ctx.treatments.get(b.id);
+        const cls = [
+          b.styleVariant && b.styleVariant !== 'default' ? b.styleVariant : '',
+          t?.indentMm ? 'ind' : '',
+        ].filter(Boolean).join(' ');
+        const body = t?.leadSmallCaps ? wrapLeadingWords(rich, t.leadSmallCaps) : rich;
+        lines.push(`  <p${cls ? ` class="${cls}"` : ''}>${body}</p>`);
+        break;
+      }
       case 'LIST': lines.push(`  ${listToNestedHtml(parseListMarkdown(b.contentText ?? ''), inlineXhtml)}`); break;
       case 'CALLOUT': {
         const c = parseCalloutContent(b.contentJson);
@@ -233,7 +273,16 @@ function blocksToXhtml(
         break;
       }
       case 'PAGE_BREAK': lines.push('  <p class="page-break"/>'); break;
-      case 'BADGE': lines.push(`  <p class="badge"><span>${text}</span></p>`); break;
+      case 'BADGE': {
+        // Colores y forma del bloque (placa, píldora…), como en el PDF.
+        const bc = parseBadgeContent(b.contentJson);
+        const radius = bc.shape === 'pill' ? '1em' : bc.shape === 'box' ? '0' : '0.3em';
+        const frame = bc.shape === 'none' || bc.shape === 'underline'
+          ? (bc.shape === 'underline' ? `border-bottom: 1px solid ${bc.stroke}` : 'border: none')
+          : `border: 1px solid ${bc.stroke}; background: ${bc.fill}; border-radius: ${radius}`;
+        lines.push(`  <p class="badge"><span style="${frame}">${text}</span></p>`);
+        break;
+      }
       case 'VERSE': {
         const v = parseVerseContent(b.contentJson);
         lines.push('  <div class="verse">');
@@ -254,13 +303,27 @@ function blocksToXhtml(
         try { parsed = JSON.parse(b.contentJson ?? '{}'); } catch { /* noop */ }
         const filename = parsed.assetId ? assetFilenames.get(parsed.assetId) : undefined;
         const src = filename ? `../images/${filename}` : '';
-        const alt = xmlEsc(parsed.altText ?? '');
+        // Texto alternativo; si falta, el pie (mejor que una imagen muda).
+        const alt = xmlEsc((parsed.altText ?? '').trim() || (parsed.caption ?? '').trim());
         if (src) {
-          lines.push('  <figure>');
+          const full = parseImageBlockContent(b.contentJson).fillPage;
+          lines.push(full ? '  <figure class="page-image">' : '  <figure>');
           lines.push(`    <img src="${src}" alt="${alt}"/>`);
           if (parsed.caption) lines.push(`    <figcaption>${xmlEsc(parsed.caption)}</figcaption>`);
           lines.push('  </figure>');
         }
+        break;
+      }
+      case 'TITLE_PAGE': {
+        // Portadilla: serie, título, subtítulo, autor y editorial.
+        const tp = parseTitlePageContent(b.contentJson);
+        lines.push(`  <section class="title-page" style="text-align: ${tp.textAlign}">`);
+        if (tp.seriesLabel.trim()) lines.push(`    <p class="tp-series">${xmlEsc(tp.seriesLabel.trim())}</p>`);
+        if (tp.title.trim()) lines.push(`    <h1 class="tp-title">${inlineXhtml(tp.title.trim())}</h1>`);
+        if (tp.subtitle.trim()) lines.push(`    <p class="tp-subtitle">${inlineXhtml(tp.subtitle.trim())}</p>`);
+        if (tp.authorLine.trim()) lines.push(`    <p class="tp-author">${xmlEsc(tp.authorLine.trim())}</p>`);
+        if (tp.publisherInfo.trim()) lines.push(`    <p class="tp-publisher">${xmlEsc(tp.publisherInfo.trim())}</p>`);
+        lines.push('  </section>');
         break;
       }
       case 'CHAPTER_OPENING': {
@@ -300,6 +363,50 @@ function inlineXhtml(md: string): string {
 
 function xmlEsc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** href de la sección i dentro del EPUB (relativo a OEBPS/content/). */
+function sectionHref(i: number): string {
+  return `section-${String(i).padStart(3, '0')}.xhtml`;
+}
+
+/**
+ * Índice dentro del libro (sección TOC): Partes, secciones y, según el ajuste del
+ * índice, sus Títulos 2. Enlaces relativos a OEBPS/content/.
+ */
+function epubInBookToc(data: BookExportData, tocSections: DocumentSection[], cfg: TocConfig): string {
+  const items: string[] = [];
+  let inPart = false;
+  for (const s of tocSections) {
+    if (s.sectionType === 'TOC' || s.sectionType === 'COVER') continue;
+    const href = sectionHref(data.sections.indexOf(s));
+    const title = xmlEsc(s.title ?? s.sectionType);
+    if (s.sectionType === 'PART') {
+      if (inPart) items.push('      </ol></li>');
+      items.push(`      <li class="toc-part"><a href="${href}">${title}</a><ol>`);
+      inPart = true;
+      continue;
+    }
+    const struct = parseSectionStructure(s.settingsJson);
+    const h2 = cfg.headings !== 'none' && struct.tocHeadings
+      ? (data.blocksBySectionId[s.id] ?? []).filter(b => b.blockType === 'HEADING_2' && b.contentText.trim()
+        && (cfg.headings === 'all' || b.includeInToc))
+      : [];
+    const sub = h2.length
+      ? `<ol>${h2.map(b => `<li><a href="${href}#h-${xmlEsc(b.id)}">${xmlEsc(inlinePlainText(b.contentText.trim()))}</a></li>`).join('')}</ol>`
+      : '';
+    items.push(`      <li><a href="${href}">${title}</a>${sub}</li>`);
+  }
+  if (inPart) items.push('      </ol></li>');
+  if (!items.length) return '';
+  return [
+    '  <section class="toc-html">',
+    cfg.showTitle ? `    <h1>${xmlEsc(cfg.titleText || 'Índice')}</h1>` : '',
+    '    <ol>',
+    ...items,
+    '    </ol>',
+    '  </section>',
+  ].filter(Boolean).join('\n');
 }
 
 async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8Array> {
@@ -400,6 +507,8 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     'li { margin: 0.15em 0; }',
     'ul.task-list { list-style: none; padding-left: 0.4em; }',
     'li.task .task-box { display: inline-block; width: 1.2em; }',
+    // Diseño del libro (estilos, sangría, títulos partidos…): manda sobre lo anterior.
+    epubDesignCss(roleStyles, components, { firstLineIndentMm: data.layout.firstLineIndent, hyphenate: data.layout.hyphenate }),
   ].filter(Boolean).join('\n');
   zip.file('OEBPS/styles/main.css', css);
 
@@ -424,14 +533,26 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     }
   }));
 
-  const tocSections: DocumentSection[] = [];
+  const tocSections = data.sections.filter(s => s.includeInToc !== false);
+  const typography = parseTypographyConfig(data.layout.typographyConfigJson);
+  const tocHtml = epubInBookToc(data, tocSections, parseTocConfig(data.layout.tocConfigJson));
 
   for (let i = 0; i < data.sections.length; i++) {
     const s = data.sections[i];
     const blocks = data.blocksBySectionId[s.id] ?? [];
-    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames, codeConfig, components);
+    const treatments = paragraphTreatments(
+      blocks,
+      s.sectionType,
+      data.layout.firstLineIndent,
+      typography,
+      b => resolveEffectiveBookStyleForBlock(data.layout, { sectionType: s.sectionType }, b)?.textAlign ?? 'justify',
+    );
+    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames, codeConfig, components, {
+      treatments,
+      tocHtml: s.sectionType === 'TOC' ? tocHtml : '',
+      lang: data.book.languageCode || 'es',
+    });
     zip.file(`OEBPS/content/section-${String(i).padStart(3, '0')}.xhtml`, xhtml);
-    if (s.includeInToc !== false) tocSections.push(s);
   }
 
   // package.opf
@@ -472,16 +593,24 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     manifestItems.push(`    <item id="img-${img.assetId}" href="images/${filename}" media-type="${img.mimeType}"${props}/>`);
   }
 
-  const now = new Date().toISOString().slice(0, 10);
+  // Datos para los metadatos de accesibilidad.
+  const allBlocks = data.sections.flatMap(sec => data.blocksBySectionId[sec.id] ?? []);
+  const imageBlocks = allBlocks.filter(b => b.blockType === 'IMAGE' && parseImageBlockContent(b.contentJson).assetId);
+  const a11yFacts = {
+    hasImages: imageBlocks.length > 0,
+    allImagesHaveAlt: imageBlocks.every(b => {
+      const c = parseImageBlockContent(b.contentJson);
+      return !!(c.altText.trim() || c.caption.trim());
+    }),
+    hasTables: allBlocks.some(b => b.blockType === 'TABLE'),
+  };
   const opf = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">',
     '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
-    `    <dc:identifier id="uid">${data.book.id}</dc:identifier>`,
-    `    <dc:title>${xmlEsc(data.book.title)}</dc:title>`,
-    data.book.authorName ? `    <dc:creator>${xmlEsc(data.book.authorName)}</dc:creator>` : '',
-    data.book.languageCode ? `    <dc:language>${data.book.languageCode}</dc:language>` : '    <dc:language>es</dc:language>',
-    `    <meta property="dcterms:modified">${now}T00:00:00Z</meta>`,
+    // Identificador, títulos, autor, editorial, serie, palabras clave y accesibilidad.
+    ...epubMetadataLines(data.book, parsePublicationMetadata(data.book.publicationJson), a11yFacts,
+      new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')),
     // EPUB 2 / Kindle: la portada también por <meta name="cover">.
     coverAssetId ? `    <meta name="cover" content="img-${coverAssetId}"/>` : '',
     '  </metadata>',
@@ -518,10 +647,29 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     navItems.push(`      <li><a href="${href}">${title}</a>${sub}</li>`);
   }
   if (inPart) navItems.push('      </ol></li>');
+  // Puntos de referencia: los lectores los usan para «Ir al índice» / «Ir al comienzo».
+  const idxOf = (t: (s: DocumentSection) => boolean) => data.sections.findIndex(t);
+  const coverIdx = idxOf(s => s.sectionType === 'COVER');
+  const tocIdx = idxOf(s => s.sectionType === 'TOC');
+  const bodyIdx = idxOf(s => epubMatter(s.sectionType) === 'bodymatter');
+  const landmarkItems = [
+    coverIdx >= 0 ? `      <li><a epub:type="cover" href="content/${sectionHref(coverIdx)}">Portada</a></li>` : '',
+    `      <li><a epub:type="toc" href="${tocIdx >= 0 ? `content/${sectionHref(tocIdx)}` : '#toc'}">Índice</a></li>`,
+    bodyIdx >= 0 ? `      <li><a epub:type="bodymatter" href="content/${sectionHref(bodyIdx)}">Comienzo</a></li>` : '',
+  ].filter(Boolean);
+  const landmarks = [
+    '  <nav epub:type="landmarks" id="landmarks" hidden="hidden">',
+    '    <h2>Referencias</h2>',
+    '    <ol>',
+    ...landmarkItems,
+    '    </ol>',
+    '  </nav>',
+  ];
+  const navLang = xmlEsc(data.book.languageCode || 'es');
   const nav = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE html>',
-    '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">',
+    `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${navLang}" xml:lang="${navLang}">`,
     '<head><title>Índice</title></head>',
     '<body>',
     '  <nav epub:type="toc" id="toc">',
@@ -530,6 +678,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     ...navItems,
     '    </ol>',
     '  </nav>',
+    ...landmarks,
     '</body>',
     '</html>',
   ].join('\n');
@@ -550,7 +699,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">',
     '<head>',
-    `  <meta name="dtb:uid" content="${data.book.id}"/>`,
+    `  <meta name="dtb:uid" content="${xmlEsc(epubIdentifier(data.book, parsePublicationMetadata(data.book.publicationJson)))}"/>`,
     '</head>',
     `<docTitle><text>${xmlEsc(data.book.title)}</text></docTitle>`,
     '<navMap>',
@@ -586,13 +735,14 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   const docxComponents = parseComponentsConfig(data.layout.componentsConfigJson);
 
   /** Markdown en línea → runs de Word (negrita, cursiva, código, enlaces). */
-  const inlineRuns = (md: string, base: { italics?: boolean; bold?: boolean } = {}) =>
+  const inlineRuns = (md: string, base: { italics?: boolean; bold?: boolean; smallCaps?: boolean } = {}) =>
     parseInline(md).map(seg => {
       const run = new TextRun({
         text: seg.text,
         bold: base.bold || seg.strong || undefined,
         italics: base.italics || seg.em || undefined,
         font: seg.code ? 'Consolas' : undefined,
+        smallCaps: base.smallCaps || undefined,
         style: seg.href ? 'Hyperlink' : undefined,
       });
       const href = seg.href ? safeHref(seg.href) : null;
@@ -619,6 +769,14 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
       children.push(new Paragraph({ children: inlineRuns(name), heading: HeadingLevel.TITLE }));
       if (sub) children.push(new Paragraph({ children: inlineRuns(sub, { italics: true }) }));
     }
+    // Sangría de primera línea: la misma regla que el PDF y el EPUB.
+    const docxTreat = paragraphTreatments(
+      data.blocksBySectionId[section.id] ?? [],
+      section.sectionType,
+      data.layout.firstLineIndent,
+      parseTypographyConfig(data.layout.typographyConfigJson),
+      b => resolveEffectiveBookStyleForBlock(data.layout, { sectionType: section.sectionType }, b)?.textAlign ?? 'justify',
+    );
     for (const block of data.blocksBySectionId[section.id] ?? []) {
       const text = block.contentText ?? '';
 
@@ -635,9 +793,28 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
         case 'HEADING_4':
           children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_4 }));
           break;
-        case 'PARAGRAPH':
-          children.push(new Paragraph({ children: inlineRuns(text) }));
+        case 'PARAGRAPH': {
+          const t = docxTreat.get(block.id);
+          if (t?.leadSmallCaps) {
+            // Versalitas en las primeras palabras: corte sobre el texto visible y cada
+            // trozo vuelve a Markdown equilibrado (no deja «**» abiertos).
+            const plain = inlinePlainText(text);
+            const re = /\S+/gu;
+            let cut = plain.length;
+            for (let n = 0, m = re.exec(plain); m; m = re.exec(plain)) {
+              if (++n === t.leadSmallCaps) { cut = m.index + m[0].length; break; }
+            }
+            const head = sliceInline(text, 0, cut);
+            const tail = sliceInline(text, cut);
+            children.push(new Paragraph({ children: [...inlineRuns(head, { smallCaps: true }), ...inlineRuns(tail)] }));
+          } else {
+            children.push(new Paragraph({
+              children: inlineRuns(text),
+              ...(t?.indentMm ? { indent: { firstLine: toTwips(t.indentMm) } } : {}),
+            }));
+          }
           break;
+        }
         case 'CALLOUT': {
           // Párrafos sombreados con filete a la izquierda; la etiqueta, en negrita y color.
           const c = parseCalloutContent(block.contentJson);
@@ -786,7 +963,14 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
     }
   }
 
+  const pubMeta = parsePublicationMetadata(data.book.publicationJson);
   const doc = new Document({
+    // Propiedades del documento (Archivo → Información en Word).
+    title: data.book.title,
+    subject: data.book.subtitle || undefined,
+    creator: data.book.authorName || undefined,
+    description: data.book.description || undefined,
+    keywords: pubMeta.keywords.join(', ') || undefined,
     sections: [{
       properties: {
         page: {

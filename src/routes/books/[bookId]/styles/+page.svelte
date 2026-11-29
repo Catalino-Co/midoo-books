@@ -426,7 +426,7 @@
               class="input"
               type="number"
               min="0"
-              max="72"
+              max="240"
               step="0.5"
               value={currentStyle.marginTop}
               oninput={(e) => patchSelectedStyle({ marginTop: Number((e.currentTarget as HTMLInputElement).value) })}

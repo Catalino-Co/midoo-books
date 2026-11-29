@@ -22,6 +22,7 @@ export interface BookProjectRow {
   language_code:  SqlValue;
   status:         SqlValue;
   cover_asset_id: SqlValue;
+  publication_json?: SqlValue;
   created_at:     SqlValue;
   updated_at:     SqlValue;
 }
@@ -40,6 +41,7 @@ export function rowToBookProject(row: Record<string, SqlValue>): BookProject {
     languageCode: String(row.language_code ?? 'es'),
     status:       (String(row.status ?? 'draft')) as BookProject['status'],
     coverAssetId: row.cover_asset_id != null ? String(row.cover_asset_id) : null,
+    publicationJson: row.publication_json != null ? String(row.publication_json) : null,
     createdAt:    String(row.created_at ?? ''),
     updatedAt:    String(row.updated_at ?? ''),
   };

@@ -50,6 +50,7 @@
     type ComponentsConfig,
   } from '$lib/core/editorial/components-config';
   import { listAssets, assetDisplayUrl } from '$lib/services/assets.service';
+  import { DEFAULT_TYPOGRAPHY_CONFIG, parseTypographyConfig, serializeTypographyConfig } from '$lib/core/editorial/typography-config';
   import { BOOK_TEMPLATES, type BookTemplateId } from '$lib/core/editorial/book-templates';
   import { applyTemplateDesign } from '$lib/services/book-templates.service';
   import type { Asset } from '$lib/core/domain/asset';
@@ -114,6 +115,11 @@
     }
   }
   let hyphenate = $state(false);
+  // Sangría de primera línea y arranque de capítulo (typography-config.ts)
+  let firstLineIndent = $state(0);
+  let indentFirstParagraph = $state(false);
+  let chapterSmallCaps = $state(false);
+  let smallCapsWords = $state(DEFAULT_TYPOGRAPHY_CONFIG.smallCapsWords);
   let hiddenTypes = $state<SectionType[]>([...DEFAULT_HIDE_PAGE_NUMBER_SECTION_TYPES]);
   let tocShowTitle = $state(true);
   let tocTitleText = $state('Índice');
@@ -182,6 +188,11 @@
       headerUppercase = headerCfg.uppercase;
       headerHideFirst = headerCfg.hideOnFirstPage;
       hyphenate = layout.hyphenate;
+      firstLineIndent = layout.firstLineIndent;
+      const typo = parseTypographyConfig(layout.typographyConfigJson);
+      indentFirstParagraph = typo.indentFirstParagraph;
+      chapterSmallCaps = typo.chapterOpening === 'small-caps';
+      smallCapsWords = typo.smallCapsWords;
       hiddenTypes = parseHiddenPageNumberSectionTypes(layout.hideNumberOnSectionTypes) as SectionType[];
       const tocConfig = parseLayoutTocConfig(layout.tocConfigJson);
       tocShowTitle = tocConfig.showTitle;
@@ -281,6 +292,12 @@
           highlight: codeHighlight,
         }))),
         hyphenate,
+        firstLineIndent: Math.min(30, Math.max(0, Number(firstLineIndent) || 0)),
+        typographyConfigJson: serializeTypographyConfig(parseTypographyConfig(JSON.stringify({
+          indentFirstParagraph,
+          chapterOpening: chapterSmallCaps ? 'small-caps' : 'none',
+          smallCapsWords: Number(smallCapsWords),
+        }))),
         tocConfigJson: serializeLayoutTocConfig({
           showTitle: tocShowTitle,
           titleText: tocTitleText.trim() || 'Índice',
@@ -722,6 +739,29 @@
               <input id="fig-acc" class="input input--color" type="color" bind:value={components.figures.accent} />
             </div>
           {/if}
+          <div class="field">
+            <label for="chap-style">Títulos «Capítulo 9 — Nombre»</label>
+            <select id="chap-style" class="input" bind:value={components.headings.chapterStyle}>
+              <option value="plain">Tal cual</option>
+              <option value="split">Partidos: etiqueta pequeña + nombre</option>
+            </select>
+          </div>
+          {#if components.headings.chapterStyle === 'split'}
+            <div class="field">
+              <label for="chap-label-color">Color de la etiqueta</label>
+              <input id="chap-label-color" class="input input--color" type="color" bind:value={components.headings.labelColor} />
+            </div>
+            <label class="toggle-row">
+              <span><strong>Filete bajo el título</strong><small>También en «Sobre el autor» y otros títulos sin etiqueta.</small></span>
+              <input type="checkbox" bind:checked={components.headings.rule} />
+            </label>
+            {#if components.headings.rule}
+              <div class="field">
+                <label for="chap-rule-color">Color del filete</label>
+                <input id="chap-rule-color" class="input input--color" type="color" bind:value={components.headings.ruleColor} />
+              </div>
+            {/if}
+          {/if}
         </div>
       </section>
 
@@ -734,6 +774,38 @@
           </span>
           <input type="checkbox" bind:checked={hyphenate} />
         </label>
+        <div class="field-row">
+          <div class="field field--grow">
+            <label for="first-indent">Sangría de primera línea (mm)</label>
+            <input id="first-indent" class="input" type="number" min="0" max="30" step="0.5" bind:value={firstLineIndent} />
+          </div>
+        </div>
+        <p class="field-help">
+          0 = sin sangría (separa los párrafos con el espacio del estilo «Párrafo»). En novela se usa sangría de 4–6 mm y sin espacio entre párrafos.
+          No se sangra el primer párrafo tras un título, separador, imagen o cita, ni el que continúa desde la página anterior.
+        </p>
+        <label class="toggle-row">
+          <span>
+            <strong>Sangrar también el primer párrafo</strong>
+            <small>Tras títulos y separadores (costumbre de algunas editoriales en español).</small>
+          </span>
+          <input type="checkbox" bind:checked={indentFirstParagraph} disabled={!firstLineIndent} />
+        </label>
+        <label class="toggle-row">
+          <span>
+            <strong>Versalitas al empezar cada capítulo</strong>
+            <small>Las primeras palabras del primer párrafo de capítulos, prólogo y epílogo, como en una novela impresa. También en el EPUB.</small>
+          </span>
+          <input type="checkbox" bind:checked={chapterSmallCaps} />
+        </label>
+        {#if chapterSmallCaps}
+          <div class="field-row">
+            <div class="field field--narrow">
+              <label for="sc-words">Palabras en versalitas</label>
+              <input id="sc-words" class="input" type="number" min="1" max="12" step="1" bind:value={smallCapsWords} />
+            </div>
+          </div>
+        {/if}
       </section>
 
       <section class="panel">

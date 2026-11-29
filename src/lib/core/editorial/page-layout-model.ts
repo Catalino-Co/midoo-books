@@ -31,6 +31,9 @@ export interface PlacedBlock {
   textOverride?: string | null;
   /** Altura estimada consumida en unidades internas del motor v1. */
   estimatedUnits: number;
+  /** Sangría de primera línea (mm) y versalitas iniciales: las decidió el motor. */
+  textIndentMm?: number;
+  leadSmallCaps?: number;
   /** Composición que debe ocupar el cuerpo completo de la página (apertura de capítulo). */
   fullPageComposition?: boolean;
   /** Caja calculada por el motor para bloques IMAGE en el flujo (no fillPage). */
