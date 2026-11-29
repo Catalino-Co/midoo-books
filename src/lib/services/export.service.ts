@@ -28,6 +28,7 @@ import { epubIdentifier, epubMetadataLines } from '$lib/core/editorial/epub-meta
 import { coversAvailable, renderCoverJpeg } from '$lib/services/covers.service';
 import { parsePublicationMetadata } from '$lib/core/editorial/publication-metadata';
 import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
+import { resolveBlockColor }   from '$lib/core/editorial/block-layout';
 import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
 import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/separator-content';
 import { applyBadgeNumbering, parseBadgeContent, parseVerseContent } from '$lib/core/editorial/composite-blocks';
@@ -209,18 +210,21 @@ function blocksToXhtml(
     const text = xmlEsc(b.contentText ?? '');
     // Formato en línea → <strong>/<em>/<code>/<a> (sin estilos en línea: van en main.css).
     const rich = inlineXhtml(b.contentText ?? '');
+    // Color propio del bloque (inspector): único estilo en línea de los bloques de texto.
+    const ownColor = resolveBlockColor(b);
+    const cs = ownColor ? ` style="color: ${xmlEsc(ownColor)}"` : '';
     switch (b.blockType) {
       case 'HEADING_1': {
         // Título partido «CAPÍTULO 9 / Nombre» con filete, como en el PDF.
         const parts = components.headings.chapterStyle === 'split' ? splitTitleParts(b, section.sectionType) : null;
-        if (parts?.label) lines.push(`  <h1 class="chap"><span class="chap-label">${xmlEsc(parts.label)}</span> <span class="chap-name">${inlineXhtml(parts.name)}</span></h1>`);
-        else if (parts) lines.push(`  <h1 class="chap"><span class="chap-name">${rich}</span></h1>`);
-        else lines.push(`  <h1>${rich}</h1>`);
+        if (parts?.label) lines.push(`  <h1 class="chap"${cs}><span class="chap-label">${xmlEsc(parts.label)}</span> <span class="chap-name">${inlineXhtml(parts.name)}</span></h1>`);
+        else if (parts) lines.push(`  <h1 class="chap"${cs}><span class="chap-name">${rich}</span></h1>`);
+        else lines.push(`  <h1${cs}>${rich}</h1>`);
         break;
       }
-      case 'HEADING_2': lines.push(`  <h2 id="h-${xmlEsc(b.id)}">${rich}</h2>`); break;
-      case 'HEADING_3': lines.push(`  <h3>${rich}</h3>`); break;
-      case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
+      case 'HEADING_2': lines.push(`  <h2 id="h-${xmlEsc(b.id)}"${cs}>${rich}</h2>`); break;
+      case 'HEADING_3': lines.push(`  <h3${cs}>${rich}</h3>`); break;
+      case 'HEADING_4': lines.push(`  <h4${cs}>${rich}</h4>`); break;
       case 'PARAGRAPH': {
         // Sangría y versalitas: la misma decisión que el PDF (paragraph-typography.ts).
         const t = ctx.treatments.get(b.id);
@@ -229,7 +233,7 @@ function blocksToXhtml(
           t?.indentMm ? 'ind' : '',
         ].filter(Boolean).join(' ');
         const body = t?.leadSmallCaps ? wrapLeadingWords(rich, t.leadSmallCaps) : rich;
-        lines.push(`  <p${cls ? ` class="${cls}"` : ''}>${body}</p>`);
+        lines.push(`  <p${cls ? ` class="${cls}"` : ''}${cs}>${body}</p>`);
         break;
       }
       case 'LIST': lines.push(`  ${listToNestedHtml(parseListMarkdown(b.contentText ?? ''), inlineXhtml)}`); break;
@@ -264,7 +268,7 @@ function blocksToXhtml(
         lines.push(`  <pre class="code code-${theme} code-${c.variant}"><code${lang}>${code}</code></pre>`);
         break;
       }
-      case 'CENTERED_PHRASE': lines.push(`  <p class="centered">${rich}</p>`); break;
+      case 'CENTERED_PHRASE': lines.push(`  <p class="centered"${cs}>${rich}</p>`); break;
       case 'SEPARATOR': {
         const orn = parseSeparatorContent(b.contentJson).ornament;
         const glyph = separatorTextGlyph(orn);
@@ -294,8 +298,9 @@ function blocksToXhtml(
       }
       case 'QUOTE': {
         const qlines = (b.contentText ?? '').split('\n');
-        lines.push('  <blockquote>');
-        qlines.forEach(l => lines.push(`    <p>${inlineXhtml(l)}</p>`));
+        lines.push(`  <blockquote${cs}>`);
+        // El color va también en cada <p>: la regla de párrafo de main.css no lo heredaría.
+        qlines.forEach(l => lines.push(`    <p${cs}>${inlineXhtml(l)}</p>`));
         lines.push('  </blockquote>');
         break;
       }

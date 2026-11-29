@@ -60,6 +60,7 @@
   import { compositeBlockHtml, isCompositeBlockType } from '$lib/core/editorial/composite-blocks';
   import { tocChunkHtml } from '$lib/core/editorial/toc-html';
   import { renderInlineHtml } from '$lib/core/editorial/inline-markdown';
+  import { resolveBlockColor } from '$lib/core/editorial/block-layout';
   import { parseListMarkdown } from '$lib/core/editorial/list-model';
   import { listHtml } from '$lib/core/editorial/list-html';
   import { parseCodeConfig, parseCodeContent } from '$lib/core/editorial/code-content';
@@ -618,7 +619,7 @@
           <div class="bp-block">{@html listHtml(items, pl.listRange ?? { start: 0, end: items.length }, listStyle(pl))}</div>
 
         {:else if pl.block && isTextBlock(pl)}
-          <div class="bp-block">
+          <div class="bp-block" class:bp-block--own-color={resolveBlockColor(pl.block) !== null}>
             {#if splitTitleHtml(pl)}
               <!-- Título de capítulo partido: «CAPÍTULO 9» + nombre + filete (part-html.ts). -->
               {@html splitTitleHtml(pl)}
@@ -688,8 +689,9 @@
   .bp-box--light {
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   }
-  /* Texto claro (portada sobre imagen oscura): manda sobre el color de cada estilo. */
-  .bp-box--light :global(.bp-block :is(h1, h2, h3, h4, p, blockquote, li, span)) {
+  /* Texto claro (portada sobre imagen oscura): manda sobre el color de cada estilo,
+     pero no sobre el color propio de un bloque (inspector → Color del texto). */
+  .bp-box--light :global(.bp-block:not(.bp-block--own-color) :is(h1, h2, h3, h4, p, blockquote, li, span)) {
     color: inherit !important;
   }
   /* Chromium imprime text-shadow como una segunda copia del texto: en el PDF el texto

@@ -5,6 +5,7 @@
 
 import type { BlockType, BlockStyleVariant } from '$lib/core/domain/block';
 import type { DocumentBlock } from '$lib/core/domain/block';
+import { normalizeColorValue } from './color-value';
 
 export type BlockTextAlign = 'left' | 'center' | 'right' | 'justify';
 
@@ -221,4 +222,55 @@ export function emphasisLabel(e: BlockEmphasis): string {
     strong: 'Enfatizado',
   };
   return map[e];
+}
+
+// ── Color propio del bloque ─────────────────────────────────────────────────
+// Clave aparte de `layout` en metadataJson: mergeLayoutIntoMetadata la conserva.
+// Manda sobre el color del estilo (Estilos), sobre el énfasis «Suave» y sobre el
+// texto claro de la sección (portadas sobre imagen oscura).
+
+const COLOR_KEY = 'textColor';
+
+/** Tipos de bloque de texto que admiten color propio. */
+export function blockSupportsColor(type: BlockType): boolean {
+  switch (type) {
+    case 'HEADING_1': case 'HEADING_2': case 'HEADING_3': case 'HEADING_4':
+    case 'PARAGRAPH': case 'QUOTE': case 'CENTERED_PHRASE':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function parseMetadataRoot(metadataJson: string | null | undefined): Record<string, unknown> {
+  if (!metadataJson?.trim()) return {};
+  try {
+    const p = JSON.parse(metadataJson) as unknown;
+    return p && typeof p === 'object' && !Array.isArray(p) ? { ...(p as Record<string, unknown>) } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Color guardado en el bloque (normalizado), o null = usar el del estilo. */
+export function parseBlockColor(metadataJson: string | null | undefined): string | null {
+  const v = parseMetadataRoot(metadataJson)[COLOR_KEY];
+  return typeof v === 'string' ? normalizeColorValue(v) : null;
+}
+
+/** Color efectivo propio del bloque: null si el tipo no lo admite o no tiene. */
+export function resolveBlockColor(block: Pick<DocumentBlock, 'blockType' | 'metadataJson'>): string | null {
+  return blockSupportsColor(block.blockType) ? parseBlockColor(block.metadataJson) : null;
+}
+
+/** Guarda (o quita, con null) el color propio preservando las demás claves. */
+export function mergeBlockColorIntoMetadata(
+  metadataJson: string | null | undefined,
+  color: string | null,
+): string | null {
+  const root = parseMetadataRoot(metadataJson);
+  const c = normalizeColorValue(color);
+  if (c) root[COLOR_KEY] = c;
+  else delete root[COLOR_KEY];
+  return Object.keys(root).length ? JSON.stringify(root) : null;
 }

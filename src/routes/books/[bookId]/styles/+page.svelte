@@ -11,6 +11,9 @@
   } from '$lib/services/book-fonts.service';
   import { DEFAULT_BOOK_FONT_STACK } from '$lib/core/editorial/block-render-css';
   import type { Asset } from '$lib/core/domain/asset';
+  import ColorField from '$lib/components/ColorField.svelte';
+  import { bookColorPalette } from '$lib/core/editorial/color-value';
+  import { parseComponentsConfig, type ComponentsConfig } from '$lib/core/editorial/components-config';
   import {
     BOOK_STYLE_ROLE_CATALOG,
     cloneBookStyles,
@@ -178,6 +181,10 @@
   }
 
   let currentStyle = $derived(styles?.[selectedRole] ?? null);
+  let componentsConfig = $state<ComponentsConfig | null>(null);
+  let colorPalette = $derived(
+    bookColorPalette(styles ? Object.values(styles).map(s => s.color) : [], componentsConfig),
+  );
   let currentMeta = $derived(BOOK_STYLE_ROLE_CATALOG.find(entry => entry.role === selectedRole) ?? BOOK_STYLE_ROLE_CATALOG[0]);
   let selectedPreviewCss = $derived(currentStyle ? buildBookStyleCss(currentStyle) : '');
 
@@ -192,6 +199,7 @@
       const layout = await getLayoutSettings(bookId);
       defaultStyles = buildDefaultBookStyles(layout);
       styles = resolveBookStyles(layout);
+      componentsConfig = parseComponentsConfig(layout.componentsConfigJson);
       baseFont = layout.bodyFontFamily?.trim() || DEFAULT_BOOK_FONT_STACK;
       savedBaseFont = baseFont;
       await loadFonts();
@@ -482,16 +490,14 @@
 
         <div class="field">
           <label for="color">Color (opcional)</label>
-          <input
+          <ColorField
             id="color"
-            class="input"
-            type="text"
-            value={currentStyle.color ?? ''}
-            placeholder="#1a1a22"
-            oninput={(e) => {
-              const raw = (e.currentTarget as HTMLInputElement).value.trim();
-              patchSelectedStyle({ color: raw || null });
-            }}
+            value={currentStyle.color}
+            inheritedLabel="Sin color: usa el color de texto de la página. Para un solo bloque, usa Contenido → inspector → Color del texto."
+            clearLabel="Quitar"
+            palette={colorPalette}
+            oninput={(c) => patchSelectedStyle({ color: c })}
+            onchange={(c) => patchSelectedStyle({ color: c })}
           />
         </div>
 
@@ -587,6 +593,11 @@
     flex-direction: column;
     padding: 20px 24px 32px;
     min-height: 0;
+    /* El layout del libro (.book-main) usa overflow: hidden; cada módulo gestiona su scroll */
+    overflow-y: auto;
+  }
+  .styles-page > * {
+    flex-shrink: 0;
   }
   .page-head {
     width: 100%;
@@ -675,7 +686,6 @@
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);
     gap: 16px;
-    min-height: 0;
   }
   .fonts-panel {
     margin-bottom: 16px;

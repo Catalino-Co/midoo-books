@@ -124,6 +124,9 @@
   import { blockSupportsAnchor, mergeAnchorIntoMetadata, parseBlockAnchor } from '$lib/core/editorial/block-placement';
   import { mergeSectionDecoration, parseSectionDecoration, type CoverScrim, type CoverTextPosition } from '$lib/core/editorial/page-decoration';
   import SectionTypeSelect from '$lib/components/SectionTypeSelect.svelte';
+  import ColorField from '$lib/components/ColorField.svelte';
+  import { blockSupportsColor, mergeBlockColorIntoMetadata, parseBlockColor } from '$lib/core/editorial/block-layout';
+  import { bookColorPalette } from '$lib/core/editorial/color-value';
   import MarkdownImportUnifiedModal from '$lib/components/MarkdownImportUnifiedModal.svelte';
   import type {
     DocumentSection, SectionType,
@@ -721,6 +724,15 @@
   let newSectionPreset = $derived(getSectionEditorialPreset(newSectionType));
   let inspectorSectionPreset = $derived(getSectionEditorialPreset(insp_sType));
   let bookLayoutSettings     = $state<LayoutSettings | null>(null);
+  /** Paleta rápida del color por bloque: colores de los estilos y acentos de Maqueta. */
+  let blockColorPalette = $derived(
+    bookLayoutSettings
+      ? bookColorPalette(
+          Object.values(resolveBookStyles(bookLayoutSettings)).map(st => st.color),
+          parseComponentsConfig(bookLayoutSettings.componentsConfigJson),
+        )
+      : [],
+  );
   let selectedBlockStyleInfo = $derived<ResolvedBookStyleInfo | null>(
     selectedBlock && selectedSection && bookLayoutSettings
       ? resolveEffectiveBookStyleInfoForBlock(bookLayoutSettings, selectedSection, selectedBlock)
@@ -773,6 +785,8 @@
   let insp_bTextAlign      = $state<BlockTextAlign>('left');
   let insp_bWidthMode      = $state<BlockWidthMode>('full');
   let insp_bEmphasis       = $state<BlockEmphasis>('normal');
+  /** Color propio del bloque (null = el del estilo). */
+  let insp_bColor          = $state<string | null>(null);
 
   let insp_bImageAssetId   = $state('');
   let insp_bImageAlt       = $state('');
@@ -1099,6 +1113,7 @@
     insp_bTextAlign     = L.textAlign;
     insp_bWidthMode     = L.widthMode;
     insp_bEmphasis      = L.emphasis;
+    insp_bColor         = parseBlockColor(block.metadataJson);
     if (block.blockType === 'IMAGE') {
       const img = parseImageBlockContent(block.contentJson);
       insp_bImageAssetId = img.assetId ?? '';
@@ -1256,13 +1271,16 @@
     inspectorDirty = false;
     try {
       const prev      = blocks.find(b => b.id === selectedBlockId);
-      const layoutMeta = mergeAnchorIntoMetadata(
-        mergeLayoutIntoMetadata(prev?.metadataJson ?? null, {
-          textAlign: insp_bTextAlign,
-          widthMode: insp_bWidthMode,
-          emphasis:  insp_bEmphasis,
-        }),
-        blockSupportsAnchor(insp_bType) && insp_bAnchorBottom ? 'bottom' : 'flow',
+      const layoutMeta = mergeBlockColorIntoMetadata(
+        mergeAnchorIntoMetadata(
+          mergeLayoutIntoMetadata(prev?.metadataJson ?? null, {
+            textAlign: insp_bTextAlign,
+            widthMode: insp_bWidthMode,
+            emphasis:  insp_bEmphasis,
+          }),
+          blockSupportsAnchor(insp_bType) && insp_bAnchorBottom ? 'bottom' : 'flow',
+        ),
+        blockSupportsColor(insp_bType) ? insp_bColor : null,
       );
 
       let contentJsonPayload: string | null | undefined = undefined;
@@ -3631,6 +3649,24 @@
                 {/each}
               </select>
             </div>
+
+            {#if blockSupportsColor(insp_bType)}
+              {@const styleColor = selectedBlockStyleInfo?.baseStyle.color ?? null}
+              <div class="insp-field">
+                <label class="insp-label" for="ib-color">Color del texto</label>
+                <ColorField
+                  id="ib-color"
+                  value={insp_bColor}
+                  inheritedColor={styleColor}
+                  inheritedLabel={styleColor
+                    ? `Usa el color del estilo (${styleColor}). Cambiarlo aquí solo afecta a este bloque.`
+                    : 'Usa el color del estilo. Cambiarlo aquí solo afecta a este bloque.'}
+                  clearLabel="Usar el del estilo"
+                  palette={blockColorPalette}
+                  onchange={(c) => { insp_bColor = c; markInspectorDirty(); onInspectorBlur(); }}
+                />
+              </div>
+            {/if}
           {/if}
 
           {#if blockShowsStyleVariant(insp_bType)}

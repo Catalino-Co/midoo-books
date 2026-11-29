@@ -2,7 +2,7 @@ import type { DocumentBlock } from '$lib/core/domain/block';
 import type { LayoutSettings } from '$lib/core/domain/layout';
 import type { DocumentSection, SectionType } from '$lib/core/domain/section';
 import { DEFAULT_LAYOUT_SETTINGS } from '$lib/core/domain/layout';
-import { resolveBlockLayoutOverrides, type BlockLayoutStyle } from './block-layout';
+import { resolveBlockColor, resolveBlockLayoutOverrides, type BlockLayoutStyle } from './block-layout';
 
 export const BOOK_STYLE_ROLE_VALUES = [
   'TITLE',
@@ -66,6 +66,8 @@ export interface ResolvedBookStyleInfo {
   role: BookStyleRole;
   baseStyle: BookStyleDefinition;
   blockLayout: Partial<BlockLayoutStyle>;
+  /** Color propio del bloque (inspector), o null si usa el del estilo. */
+  blockColor: string | null;
   finalStyle: BookStyleDefinition;
 }
 
@@ -629,18 +631,22 @@ export function resolveEffectiveBookStyleInfoForBlock(
   const smallPrint: Partial<BookStyleDefinition> = block.styleVariant === 'rights' && block.blockType === 'PARAGRAPH'
     ? { fontSize: Math.max(7, Math.round(base.fontSize * 0.8 * 10) / 10), lineHeight: Math.min(base.lineHeight, 1.45) }
     : {};
+  // Color propio del bloque: manda sobre el del estilo y sobre el énfasis «Suave».
+  const blockColor = resolveBlockColor(block);
   const finalStyle: BookStyleDefinition = {
     ...base,
     textAlign: blockLayout.textAlign ?? base.textAlign,
     maxWidth: widthMaxWidth !== undefined ? widthMaxWidth : base.maxWidth,
     ...emphasis,
     ...smallPrint,
+    ...(blockColor ? { color: blockColor } : {}),
   };
 
   return {
     role,
     baseStyle: base,
     blockLayout,
+    blockColor,
     finalStyle,
   };
 }
@@ -657,7 +663,7 @@ export function buildResolvedBookStyleDebug(info: ResolvedBookStyleInfo): string
   return [
     `rol=${info.role}`,
     `base(size=${info.baseStyle.fontSize}, lh=${info.baseStyle.lineHeight}, align=${info.baseStyle.textAlign})`,
-    `override(align=${info.blockLayout.textAlign ?? '-'}, width=${info.blockLayout.widthMode ?? '-'}, emphasis=${info.blockLayout.emphasis ?? '-'})`,
+    `override(align=${info.blockLayout.textAlign ?? '-'}, width=${info.blockLayout.widthMode ?? '-'}, emphasis=${info.blockLayout.emphasis ?? '-'}, color=${info.blockColor ?? '-'})`,
     `final(size=${info.finalStyle.fontSize}, lh=${info.finalStyle.lineHeight}, align=${info.finalStyle.textAlign}, maxWidth=${info.finalStyle.maxWidth ?? '-'}, weight=${info.finalStyle.fontWeight})`,
   ].join(' · ');
 }

@@ -528,7 +528,7 @@ interface TechFormatSpec extends TemplateFormat {
 
 export const TECHNICAL_FORMATS: TechFormatSpec[] = [
   {
-    id: '7x10', label: '7 × 10 in (178 × 254 mm) — como el libro de referencia', preset: 'CUSTOM',
+    id: '7x10', label: '7 × 10 in (178 × 254 mm)', preset: 'CUSTOM',
     widthMm: 178, heightMm: 254, margins: { top: 21, bottom: 20, inside: 18, outside: 18 }, facingPages: false, body: 10.3,
   },
   {
