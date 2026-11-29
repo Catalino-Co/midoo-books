@@ -13,7 +13,7 @@
   import { CODE_VARIANTS, codeVariantLabel, parseCodeContent, serializeCodeContent, type CodeVariant } from '$lib/core/editorial/code-content';
   import { CODE_LANGUAGE_OPTIONS } from '$lib/core/editorial/code-html';
   import { parseComponentsConfig } from '$lib/core/editorial/components-config';
-  import { mergeSectionStructure, parseSectionStructure, splitLabeledTitle } from '$lib/core/editorial/section-structure';
+  import { mergeSectionStructure, parseSectionStructure, sectionContentAtBottom, splitLabeledTitle } from '$lib/core/editorial/section-structure';
   import { parseCalloutContent, serializeCalloutContent } from '$lib/core/editorial/callout-html';
   import { parseTableContent, parseTableMarkdown, serializeTableContent, serializeTableMarkdown } from '$lib/core/editorial/table-html';
   import { onMount }   from 'svelte';
@@ -779,6 +779,8 @@
   let insp_sLabel          = $state('');
   let insp_sSubtitle       = $state('');
   let insp_sH2StartsPage   = $state(false);
+  /** Sección: todo el contenido anclado al pie de la página (página legal…). */
+  let insp_sContentBottom  = $state(false);
   let insp_sTocHeadings    = $state(true);
   let insp_sLightText      = $state(false);
   let insp_sCoverPos       = $state<CoverTextPosition>('top');
@@ -1141,6 +1143,7 @@
     insp_sSubtitle     = st.subtitle;
     insp_sH2StartsPage = st.h2StartsPage;
     insp_sTocHeadings  = st.tocHeadings;
+    insp_sContentBottom = st.contentAtBottom === true;
     resetInspectorDirty();
   }
 
@@ -1289,7 +1292,10 @@
                 : {}),
             },
           ),
-          { label: insp_sLabel, subtitle: insp_sSubtitle, h2StartsPage: insp_sH2StartsPage, tocHeadings: insp_sTocHeadings },
+          {
+            label: insp_sLabel, subtitle: insp_sSubtitle, h2StartsPage: insp_sH2StartsPage, tocHeadings: insp_sTocHeadings,
+            contentAtBottom: insp_sType !== 'PART' && insp_sType !== 'COVER' && insp_sType !== 'BACK_COVER' && insp_sContentBottom,
+          },
         ),
       });
       if (updated) {
@@ -3023,6 +3029,17 @@
             </div>
           {/if}
 
+          {#if insp_sType !== 'PART' && insp_sType !== 'COVER' && insp_sType !== 'BACK_COVER'}
+            <div class="insp-field insp-field--inline">
+              <label class="insp-label insp-label--inline" for="is-bottom">
+                Contenido al pie de la página
+                <span class="insp-hint">Ancla todos los bloques de la sección (de cualquier tipo) al final de la caja de texto, como en una página legal. Si no caben en una página, siguen en la siguiente.</span>
+              </label>
+              <input id="is-bottom" type="checkbox" class="insp-checkbox" bind:checked={insp_sContentBottom}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }} />
+            </div>
+          {/if}
+
           <div class="insp-field insp-field--inline">
             <label class="insp-label insp-label--inline" for="is-nobg">
               Sin fondo de página
@@ -3854,7 +3871,15 @@
               />
             </div>
 
-            {#if blockSupportsAnchor(insp_bType)}
+            {#if sectionContentAtBottom(selectedSection) && insp_bType !== 'PAGE_BREAK' && insp_bType !== 'CHAPTER_OPENING' && insp_bType !== 'TITLE_PAGE'}
+              <div class="insp-field insp-field--inline">
+                <label class="insp-label insp-label--inline" for="ib-anchor-sec">
+                  Anclado al pie por la sección
+                  <span class="insp-hint">La sección tiene activado «Contenido al pie de la página». Se cambia en el inspector de la sección.</span>
+                </label>
+                <input id="ib-anchor-sec" type="checkbox" class="insp-checkbox" checked disabled />
+              </div>
+            {:else if blockSupportsAnchor(insp_bType)}
               <div class="insp-field insp-field--inline">
                 <label class="insp-label insp-label--inline" for="ib-anchor">
                   Anclar al pie de la página

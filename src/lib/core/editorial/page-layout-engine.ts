@@ -15,7 +15,7 @@ import { DEFAULT_LAYOUT_SETTINGS } from '$lib/core/domain/layout';
 import { parseImageBlockContent } from './image-block-content';
 import { parseChapterOpeningContent } from './chapter-opening-content';
 import { hyphenateBlock } from './hyphenation';
-import { isBlockAnchoredBottom } from './block-placement';
+import { isBlockAnchoredBottomInSection } from './block-placement';
 import { applyBadgeNumbering, compositeBlockHtml } from './composite-blocks';
 import type {
   AssetDimensions,
@@ -821,7 +821,7 @@ class Paginator {
     next: DocumentBlock | undefined,
   ): boolean {
     if ((block.blockType !== 'HEADING_1' && block.blockType !== 'HEADING_2' && block.blockType !== 'BADGE') || !next) return false;
-    if (isBlockAnchoredBottom(block) || isBlockAnchoredBottom(next)) return false;
+    if (isBlockAnchoredBottomInSection(block, section) || isBlockAnchoredBottomInSection(next, section)) return false;
     if (this.used === 0) return false;
 
     const resolvedHeadingUnits = this.estimateBlockHeightForPlacement(block, section);
@@ -833,10 +833,11 @@ class Paginator {
 
   private shouldPreferFreshPageForSpecialBlock(
     block: DocumentBlock,
+    section: DocumentSection,
     blockHeight: number,
   ): boolean {
     if (this.used === 0) return false;
-    if (isBlockAnchoredBottom(block)) return false;
+    if (isBlockAnchoredBottomInSection(block, section)) return false;
     if (
       block.blockType !== 'QUOTE'
       && block.blockType !== 'CENTERED_PHRASE'
@@ -1607,7 +1608,7 @@ class Paginator {
       this.forceNext = false;
     }
 
-    const anchored = isBlockAnchoredBottom(block);
+    const anchored = isBlockAnchoredBottomInSection(block, section);
     if (this.anchoredOnPage && !anchored && block.blockType !== 'PAGE_BREAK') {
       this.startNewContentPage('Tras bloque anclado al pie');
     }
@@ -1733,7 +1734,7 @@ class Paginator {
       }
     }
 
-    if (this.shouldPreferFreshPageForSpecialBlock(block, h)) {
+    if (this.shouldPreferFreshPageForSpecialBlock(block, section, h)) {
       this.startNewContentPage(`Mejor acomodo visual de ${block.blockType}`);
     }
 

@@ -138,6 +138,7 @@ describe('buildProjectSections', () => {
     const legal = r.sections[1]!;
     expect(legal.blocks.every(b => b.styleVariant === 'rights')).toBe(true);
     expect(legal.blocks.every(b => isBlockAnchoredBottom({ blockType: b.blockType, metadataJson: b.metadataJson ?? null }))).toBe(true);
+    expect(parseSectionStructure(legal.settingsJson).contentAtBottom).toBe(true);
   });
 
   it('Partes con subtítulo y etiqueta propia', () => {

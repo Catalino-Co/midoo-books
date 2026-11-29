@@ -10,6 +10,8 @@
  */
 
 import type { BlockType, DocumentBlock } from '$lib/core/domain/block';
+import type { DocumentSection } from '$lib/core/domain/section';
+import { sectionContentAtBottom } from './section-structure';
 
 export type BlockAnchor = 'flow' | 'bottom';
 
@@ -57,4 +59,25 @@ export function mergeAnchorIntoMetadata(metadataJson: string | null | undefined,
   if (anchor === 'bottom') root[PLACEMENT_KEY] = { anchor: 'bottom' };
   else delete root[PLACEMENT_KEY];
   return Object.keys(root).length ? JSON.stringify(root) : null;
+}
+
+/**
+ * Tipos que ancla la opción de sección «Contenido al pie de la página»: todo lo que va
+ * en el flujo (también listas, código, tablas y cajas, que se colocan enteros), salvo
+ * lo que ocupa su propia página o es un salto.
+ */
+function sectionAnchorApplies(type: BlockType): boolean {
+  return type !== 'PAGE_BREAK' && type !== 'CHAPTER_OPENING' && type !== 'TITLE_PAGE';
+}
+
+/**
+ * ¿El bloque va anclado al pie? Por su propia opción o porque su sección ancla todo
+ * el contenido (section-structure.ts → contentAtBottom). Lo usa el motor.
+ */
+export function isBlockAnchoredBottomInSection(
+  block: Pick<DocumentBlock, 'blockType' | 'metadataJson'>,
+  section: Pick<DocumentSection, 'settingsJson'> | null | undefined,
+): boolean {
+  if (sectionContentAtBottom(section) && sectionAnchorApplies(block.blockType)) return true;
+  return isBlockAnchoredBottom(block);
 }

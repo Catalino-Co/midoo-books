@@ -200,7 +200,10 @@ export function buildProjectSections(
         const bottom = mergeAnchorIntoMetadata(null, 'bottom');
         const drafts = parseMarkdownToBlockDrafts(textOf(files)).filter(d => d.blockType !== 'HEADING_1');
         sections.push({
-          sectionType: 'RIGHTS', title: 'Legal', settingsJson: null,
+          // «Contenido al pie» en la sección: ningún bloque (listas incluidas) se escapa
+          // del anclaje. Los bloques conservan también su propio anclaje.
+          sectionType: 'RIGHTS', title: 'Legal',
+          settingsJson: mergeSectionStructure(null, { label: '', subtitle: '', h2StartsPage: false, tocHeadings: true, contentAtBottom: true }),
           blocks: finishBlocks(drafts, 'Legal').map(b => ({ ...b, styleVariant: 'rights' as BlockStyleVariant, metadataJson: bottom })),
         });
         break;

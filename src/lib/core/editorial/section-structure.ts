@@ -6,6 +6,8 @@
  *   subtitle     Subtítulo de una Parte (página separadora).
  *   h2StartsPage Cada Título 2 de la sección empieza en página nueva (solucionarios).
  *   tocHeadings  Los Títulos 2 de la sección van al índice (false = no; p. ej. glosario).
+ *   contentAtBottom Todo el contenido de la sección va anclado al pie de la página
+ *                (página legal, colofón): equivale a «Anclar al pie» en cada bloque.
  *
  * Se guarda junto a los ajustes visuales de page-decoration.ts sin pisarlos.
  */
@@ -18,6 +20,8 @@ export interface SectionStructure {
   subtitle: string;
   h2StartsPage: boolean;
   tocHeadings: boolean;
+  /** undefined al escribir = no tocar el valor guardado. */
+  contentAtBottom?: boolean;
 }
 
 function parseObject(json: string | null | undefined): Record<string, unknown> {
@@ -37,7 +41,13 @@ export function parseSectionStructure(settingsJson: string | null | undefined): 
     subtitle: typeof o.subtitle === 'string' ? o.subtitle.trim().slice(0, 300) : '',
     h2StartsPage: o.h2StartsPage === true,
     tocHeadings: o.tocHeadings !== false,
+    contentAtBottom: o.contentBottom === true,
   };
+}
+
+/** ¿La sección ancla todo su contenido al pie de la página? */
+export function sectionContentAtBottom(section: Pick<DocumentSection, 'settingsJson'> | null | undefined): boolean {
+  return !!section && parseObject(section.settingsJson).contentBottom === true;
 }
 
 /** Escribe la estructura en settingsJson conservando las demás claves. */
@@ -48,6 +58,7 @@ export function mergeSectionStructure(settingsJson: string | null | undefined, s
   set('subtitle', s.subtitle.trim(), !!s.subtitle.trim());
   set('h2StartsPage', true, s.h2StartsPage);
   set('tocHeadings', false, !s.tocHeadings);
+  if (s.contentAtBottom !== undefined) set('contentBottom', true, s.contentAtBottom);
   return Object.keys(root).length ? JSON.stringify(root) : null;
 }
 

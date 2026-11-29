@@ -23,7 +23,7 @@ describe('estructura de sección', () => {
   it('se guarda sin pisar otras claves', () => {
     const json = mergeSectionStructure('{"pageBackground":"none"}', { label: 'Parte I', subtitle: 'Sub', h2StartsPage: true, tocHeadings: false });
     expect(JSON.parse(json!)).toEqual({ pageBackground: 'none', label: 'Parte I', subtitle: 'Sub', h2StartsPage: true, tocHeadings: false });
-    expect(parseSectionStructure(json)).toEqual({ label: 'Parte I', subtitle: 'Sub', h2StartsPage: true, tocHeadings: false });
+    expect(parseSectionStructure(json)).toEqual({ label: 'Parte I', subtitle: 'Sub', h2StartsPage: true, tocHeadings: false, contentAtBottom: false });
   });
 });
 
