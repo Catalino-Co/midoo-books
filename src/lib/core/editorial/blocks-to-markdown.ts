@@ -55,6 +55,8 @@ export function blockToMarkdown(block: DocumentBlock): string {
     case 'HEADING_2':         return `## ${text}`;
     case 'HEADING_3':         return `### ${text}`;
     case 'HEADING_4':         return `#### ${text}`;
+    case 'HEADING_5':         return `##### ${text}`;
+    case 'HEADING_6':         return `###### ${text}`;
     case 'PARAGRAPH':         return text;
     case 'CALLOUT':           return `::: ${parseCalloutContent(block.contentJson).kind}\n${text}\n:::`;
     case 'TABLE': {
@@ -148,7 +150,9 @@ export function sectionToMarkdown(
       block.blockType === 'HEADING_1' ||
       block.blockType === 'HEADING_2' ||
       block.blockType === 'HEADING_3' ||
-      block.blockType === 'HEADING_4'
+      block.blockType === 'HEADING_4' ||
+      block.blockType === 'HEADING_5' ||
+      block.blockType === 'HEADING_6'
     ) {
       lines.push('');
     }

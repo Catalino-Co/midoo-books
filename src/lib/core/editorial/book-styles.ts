@@ -10,6 +10,8 @@ export const BOOK_STYLE_ROLE_VALUES = [
   'HEADING_2',
   'HEADING_3',
   'HEADING_4',
+  'HEADING_5',
+  'HEADING_6',
   'PARAGRAPH',
   'LIST',
   'CODE',
@@ -106,6 +108,20 @@ export const BOOK_STYLE_ROLE_CATALOG: BookStyleRoleMeta[] = [
     description: 'Encabezado de cuarto nivel. Para sub-secciones internas o etiquetas de bloque.',
     sampleText: 'Nota del autor',
     blockTypeHint: 'H4',
+  },
+  {
+    role: 'HEADING_5',
+    label: 'Subtítulo 5 (H5)',
+    description: 'Quinto nivel: apartados menores dentro de un H4. Si no lo cambias, toma fuente, color y alineación del H4, un poco más pequeño.',
+    sampleText: 'Ejemplo guiado',
+    blockTypeHint: 'H5',
+  },
+  {
+    role: 'HEADING_6',
+    label: 'Subtítulo 6 (H6)',
+    description: 'Sexto nivel: etiquetas o rótulos breves, en versalitas espaciadas. Si no lo cambias, deriva del H4.',
+    sampleText: 'Variante',
+    blockTypeHint: 'H6',
   },
   {
     role: 'PARAGRAPH',
@@ -250,9 +266,38 @@ function normalizeStyleDefinition(
   };
 }
 
+/**
+ * H5 y H6 por defecto, derivados del H4 del libro: misma fuente, color y alineación,
+ * algo más pequeños; el H6 en mayúsculas espaciadas. Así un libro que ya tenía estilos
+ * (sin H5/H6 guardados) los recibe coherentes con su diseño.
+ */
+export function deriveMinorHeadingStyle(h4: BookStyleDefinition, level: 5 | 6): BookStyleDefinition {
+  const scale = level === 5 ? 0.95 : 0.88;
+  return {
+    ...h4,
+    fontSize: Math.max(8, Math.round(h4.fontSize * scale * 10) / 10),
+    fontWeight: h4.fontWeight >= 600 ? h4.fontWeight : 600,
+    letterSpacing: level === 6 ? Math.max(h4.letterSpacing, 0.08) : h4.letterSpacing,
+    textTransform: level === 6 ? 'uppercase' : h4.textTransform === 'uppercase' ? 'none' : h4.textTransform,
+    marginTop: Math.round(h4.marginTop * 0.9 * 10) / 10,
+    marginBottom: h4.marginBottom,
+  };
+}
+
 export function buildDefaultBookStyles(
   settings: Pick<LayoutSettings, 'bodyFontSize' | 'bodyLineHeight' | 'paragraphSpacing'>,
 ): BookStyleMap {
+  const base = buildBaseDefaultBookStyles(settings);
+  return {
+    ...base,
+    HEADING_5: deriveMinorHeadingStyle(base.HEADING_4, 5),
+    HEADING_6: deriveMinorHeadingStyle(base.HEADING_4, 6),
+  };
+}
+
+function buildBaseDefaultBookStyles(
+  settings: Pick<LayoutSettings, 'bodyFontSize' | 'bodyLineHeight' | 'paragraphSpacing'>,
+): Omit<BookStyleMap, 'HEADING_5' | 'HEADING_6'> {
   const bodySize = settings.bodyFontSize ?? DEFAULT_LAYOUT_SETTINGS.bodyFontSize;
   const bodyLineHeight = settings.bodyLineHeight ?? DEFAULT_LAYOUT_SETTINGS.bodyLineHeight;
   const paragraphSpacing = settings.paragraphSpacing ?? DEFAULT_LAYOUT_SETTINGS.paragraphSpacing;
@@ -512,7 +557,11 @@ export function resolveBookStyles(
       const partial = roleRaw && typeof roleRaw === 'object' && !Array.isArray(roleRaw)
         ? roleRaw as Partial<BookStyleDefinition>
         : undefined;
-      resolved[role] = normalizeStyleDefinition(defaults[role], partial);
+      // H5/H6 sin guardar: se derivan del H4 ya resuelto (orden de BOOK_STYLE_ROLE_VALUES).
+      const base = role === 'HEADING_5' ? deriveMinorHeadingStyle(resolved.HEADING_4, 5)
+        : role === 'HEADING_6' ? deriveMinorHeadingStyle(resolved.HEADING_4, 6)
+        : defaults[role];
+      resolved[role] = normalizeStyleDefinition(base, partial);
     }
 
     return resolved;
@@ -580,6 +629,8 @@ export function resolveBookStyleRoleForBlock(
     case 'HEADING_2': return 'HEADING_2';
     case 'HEADING_3': return 'HEADING_3';
     case 'HEADING_4': return 'HEADING_4';
+    case 'HEADING_5': return 'HEADING_5';
+    case 'HEADING_6': return 'HEADING_6';
     case 'PARAGRAPH': return 'PARAGRAPH';
     case 'LIST': return 'LIST';
     case 'CODE': return 'CODE';

@@ -119,6 +119,7 @@
   function isTextBlock(pl: PlacedBlock): boolean {
     switch (pl.block?.blockType) {
       case 'HEADING_1': case 'HEADING_2': case 'HEADING_3': case 'HEADING_4':
+      case 'HEADING_5': case 'HEADING_6':
       case 'PARAGRAPH': case 'QUOTE': case 'CENTERED_PHRASE':
         return true;
       default:
@@ -691,7 +692,7 @@
   }
   /* Texto claro (portada sobre imagen oscura): manda sobre el color de cada estilo,
      pero no sobre el color propio de un bloque (inspector → Color del texto). */
-  .bp-box--light :global(.bp-block:not(.bp-block--own-color) :is(h1, h2, h3, h4, p, blockquote, li, span)) {
+  .bp-box--light :global(.bp-block:not(.bp-block--own-color) :is(h1, h2, h3, h4, h5, h6, p, blockquote, li, span)) {
     color: inherit !important;
   }
   /* Chromium imprime text-shadow como una segunda copia del texto: en el PDF el texto

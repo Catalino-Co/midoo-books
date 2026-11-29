@@ -29,6 +29,7 @@ function parseRoot(metadataJson: string | null | undefined): Record<string, unkn
 export function blockSupportsAnchor(type: BlockType): boolean {
   switch (type) {
     case 'HEADING_1': case 'HEADING_2': case 'HEADING_3': case 'HEADING_4':
+    case 'HEADING_5': case 'HEADING_6':
     case 'QUOTE': case 'CENTERED_PHRASE': case 'PARAGRAPH':
     case 'IMAGE': case 'SEPARATOR': case 'BADGE': case 'VERSE':
       return true;

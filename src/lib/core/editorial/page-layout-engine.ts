@@ -495,6 +495,8 @@ class Paginator {
       && block.blockType !== 'HEADING_2'
       && block.blockType !== 'HEADING_3'
       && block.blockType !== 'HEADING_4'
+      && block.blockType !== 'HEADING_5'
+      && block.blockType !== 'HEADING_6'
       && block.blockType !== 'PARAGRAPH'
       && block.blockType !== 'QUOTE'
       && block.blockType !== 'CENTERED_PHRASE'

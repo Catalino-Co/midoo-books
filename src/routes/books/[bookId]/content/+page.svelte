@@ -287,6 +287,8 @@
       case 'HEADING_2':       return 'H2';
       case 'HEADING_3':       return 'H3';
       case 'HEADING_4':       return 'H4';
+      case 'HEADING_5':       return 'H5';
+      case 'HEADING_6':       return 'H6';
       case 'PARAGRAPH':       return '¶';
       case 'LIST':            return '☰';
       case 'CODE':            return '</>';
@@ -327,6 +329,8 @@
       case 'HEADING_2': return 'Subtítulo';
       case 'HEADING_3': return 'Encabezado';
       case 'HEADING_4': return 'Epígrafe o etiqueta';
+      case 'HEADING_5': return 'Apartado menor';
+      case 'HEADING_6': return 'Rótulo breve';
       case 'QUOTE':     return 'Cita o texto destacado…';
       case 'CODE':      return 'SELECT … (Enter = nueva línea · Ctrl/⌘+Enter = párrafo debajo)';
       case 'CALLOUT':   return 'Texto de la caja (línea en blanco = otro párrafo; - para listas · Ctrl/⌘+Enter = salir)';
@@ -556,6 +560,8 @@
     { type: 'HEADING_2',       label: 'H2',  hint: 'Subtítulo' },
     { type: 'HEADING_3',       label: 'H3',  hint: 'Subtítulo 3' },
     { type: 'HEADING_4',       label: 'H4',  hint: 'Subtítulo 4' },
+    { type: 'HEADING_5',       label: 'H5',  hint: 'Subtítulo 5' },
+    { type: 'HEADING_6',       label: 'H6',  hint: 'Subtítulo 6' },
     { type: 'QUOTE',           label: '"',   hint: 'Cita' },
     { type: 'CENTERED_PHRASE', label: '⊙',  hint: 'Línea centrada' },
     { type: 'BADGE',           label: '⬡',   hint: 'Etiqueta (Día N)' },
@@ -787,6 +793,21 @@
   let insp_bEmphasis       = $state<BlockEmphasis>('normal');
   /** Color propio del bloque (null = el del estilo). */
   let insp_bColor          = $state<string | null>(null);
+
+  /**
+   * Mayúsculas/minúsculas del editor en línea: las del estilo del libro para el tipo
+   * que se está editando (aunque aún no se haya guardado el cambio de tipo), para que
+   * el editor no muestre en mayúsculas un texto que la vista previa pinta tal cual.
+   */
+  let inlineEditorTextTransform = $derived.by(() => {
+    if (!selectedBlock || !selectedSection || !bookLayoutSettings) return 'none';
+    const info = resolveEffectiveBookStyleInfoForBlock(
+      bookLayoutSettings,
+      selectedSection,
+      { ...selectedBlock, blockType: insp_bType, styleVariant: insp_bStyleVariant },
+    );
+    return info?.finalStyle.textTransform ?? 'none';
+  });
 
   let insp_bImageAssetId   = $state('');
   let insp_bImageAlt       = $state('');
@@ -2653,6 +2674,8 @@
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'HEADING_2'} onclick={() => applyInspectorBlockType('HEADING_2')}>H2</button>
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'HEADING_3'} onclick={() => applyInspectorBlockType('HEADING_3')}>H3</button>
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'HEADING_4'} onclick={() => applyInspectorBlockType('HEADING_4')}>H4</button>
+                        <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'HEADING_5'} onclick={() => applyInspectorBlockType('HEADING_5')}>H5</button>
+                        <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'HEADING_6'} onclick={() => applyInspectorBlockType('HEADING_6')}>H6</button>
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'PARAGRAPH'} onclick={() => applyInspectorBlockType('PARAGRAPH')}>¶</button>
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'QUOTE'} onclick={() => applyInspectorBlockType('QUOTE')}>Cita</button>
                         <button type="button" class="inline-ctx-chip" class:inline-ctx-chip--on={insp_bType === 'CENTERED_PHRASE'} onclick={() => applyInspectorBlockType('CENTERED_PHRASE')}>Centro</button>
@@ -2683,6 +2706,7 @@
                         {/if}
                         <textarea
                           class="block-inline-textarea block-inline-textarea--{insp_bType.toLowerCase().replace(/_/g, '-')}"
+                          style:text-transform={inlineEditorTextTransform}
                           bind:value={insp_bContentText}
                           use:autoResize
                           use:focusEnd
@@ -2695,6 +2719,8 @@
                             : insp_bType === 'HEADING_2'       ? 'Subtítulo…'
                             : insp_bType === 'HEADING_3'       ? 'Subtítulo 3…'
                             : insp_bType === 'HEADING_4'       ? 'Subtítulo 4…'
+                            : insp_bType === 'HEADING_5'       ? 'Subtítulo 5…'
+                            : insp_bType === 'HEADING_6'       ? 'Subtítulo 6…'
                             : insp_bType === 'QUOTE'           ? 'Cita o epígrafe…'
                             : insp_bType === 'CENTERED_PHRASE' ? 'Frase centrada…'
                             : 'Escribe aquí. Usa / para insertar el siguiente bloque…'
@@ -4748,6 +4774,8 @@
   .write-block--HEADING_2  { margin-top: 1.6em;  margin-bottom: 0.15em; }
   .write-block--HEADING_3  { margin-top: 1.2em;  margin-bottom: 0.1em; }
   .write-block--HEADING_4  { margin-top: 0.8em;  margin-bottom: 0.1em; }
+  .write-block--HEADING_5  { margin-top: 0.7em;  margin-bottom: 0.1em; }
+  .write-block--HEADING_6  { margin-top: 0.6em;  margin-bottom: 0.1em; }
   .write-block--PARAGRAPH  { margin-top: 0;      }
   .write-block--QUOTE      { margin-top: 1em;    margin-bottom: 1em; }
   .write-block--CENTERED_PHRASE { margin-top: 1.4em; margin-bottom: 1.4em; }
@@ -5673,11 +5701,20 @@
     font-weight: 600;
     font-style: italic;
   }
+  /* Sin text-transform fijo: lo da el estilo del libro (inlineEditorTextTransform). */
   .block-inline-textarea--heading-4 {
     font-size: 13px;
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
+  }
+  .block-inline-textarea--heading-5 {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .block-inline-textarea--heading-6 {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
   }
   .block-inline-textarea--paragraph {
     font-size: 13px;

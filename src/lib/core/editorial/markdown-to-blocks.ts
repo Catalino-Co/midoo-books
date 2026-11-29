@@ -114,7 +114,8 @@ function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[], opts: Mark
     switch (t.type) {
       case 'heading': {
         const depth = (t as Tokens.Heading).depth;
-        const blockType: BlockType = depth <= 1 ? 'HEADING_1' : depth === 2 ? 'HEADING_2' : depth === 3 ? 'HEADING_3' : 'HEADING_4';
+        const blockType: BlockType = depth <= 1 ? 'HEADING_1' : depth === 2 ? 'HEADING_2' : depth === 3 ? 'HEADING_3'
+          : depth === 4 ? 'HEADING_4' : depth === 5 ? 'HEADING_5' : 'HEADING_6';
         out.push({ blockType, contentText: stripPandocAttributes((t as Tokens.Heading).text) });
         break;
       }

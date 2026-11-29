@@ -64,6 +64,8 @@ function typeLayoutDefaults(blockType: BlockType): BlockLayoutStyle {
     case 'HEADING_3':
       return { textAlign: 'left', widthMode: 'full', emphasis: 'normal' };
     case 'HEADING_4':
+    case 'HEADING_5':
+    case 'HEADING_6':
       return { textAlign: 'left', widthMode: 'full', emphasis: 'normal' };
     case 'QUOTE':
       return { textAlign: 'left', widthMode: 'medium', emphasis: 'normal' };
@@ -235,6 +237,7 @@ const COLOR_KEY = 'textColor';
 export function blockSupportsColor(type: BlockType): boolean {
   switch (type) {
     case 'HEADING_1': case 'HEADING_2': case 'HEADING_3': case 'HEADING_4':
+    case 'HEADING_5': case 'HEADING_6':
     case 'PARAGRAPH': case 'QUOTE': case 'CENTERED_PHRASE':
       return true;
     default:

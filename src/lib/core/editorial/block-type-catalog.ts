@@ -26,6 +26,8 @@ export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
   HEADING_2:       'Subtítulo',
   HEADING_3:       'Subtítulo 3',
   HEADING_4:       'Subtítulo 4',
+  HEADING_5:       'Subtítulo 5',
+  HEADING_6:       'Subtítulo 6',
   CHAPTER_OPENING: 'Apertura de capítulo',
   TITLE_PAGE:      'Página de título',
   PARAGRAPH:       'Párrafo',
@@ -47,6 +49,8 @@ export const ALL_BLOCK_TYPES: BlockType[] = [
   'HEADING_2',
   'HEADING_3',
   'HEADING_4',
+  'HEADING_5',
+  'HEADING_6',
   'CHAPTER_OPENING',
   'TITLE_PAGE',
   'PARAGRAPH',
@@ -74,6 +78,8 @@ export function blockEditorSurface(type: BlockType): BlockEditorSurface {
     case 'HEADING_2':
     case 'HEADING_3':
     case 'HEADING_4':
+    case 'HEADING_5':
+    case 'HEADING_6':
       return 'short';
     case 'PARAGRAPH':
     case 'LIST':
@@ -104,7 +110,8 @@ export function blockEditorSurface(type: BlockType): BlockEditorSurface {
 }
 
 export function blockShowsIncludeInToc(type: BlockType): boolean {
-  return type === 'HEADING_1' || type === 'HEADING_2' || type === 'HEADING_3' || type === 'HEADING_4';
+  return type === 'HEADING_1' || type === 'HEADING_2' || type === 'HEADING_3' || type === 'HEADING_4'
+    || type === 'HEADING_5' || type === 'HEADING_6';
 }
 
 export function blockShowsStyleVariant(type: BlockType): boolean {
@@ -137,6 +144,8 @@ export function blockTypeIcon(type: BlockType): string {
     HEADING_2:       'M4 8h16M4 14h14',
     HEADING_3:       'M4 9h16M4 15h12',
     HEADING_4:       'M4 10h16M4 16h10',
+    HEADING_5:       'M4 11h14M4 16h9',
+    HEADING_6:       'M4 12h12M4 16h8',
     PARAGRAPH:       'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM9 13h6M9 17h6M9 9h1',
     CALLOUT:         'M4 4h16v16H4zM4 4v16M8 9h8M8 13h6',
     TABLE:           'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14',
@@ -174,6 +183,8 @@ export function blockEmptyPreviewHint(type: BlockType): string {
     case 'HEADING_2':
     case 'HEADING_3':
     case 'HEADING_4':
+    case 'HEADING_5':
+    case 'HEADING_6':
       return 'Sin título';
     case 'CENTERED_PHRASE':
       return 'Texto centrado';

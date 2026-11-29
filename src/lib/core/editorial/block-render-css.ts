@@ -126,12 +126,14 @@ export function textBlockInnerHtml(text: string, style: BookStyleDefinition, con
 }
 
 /** Etiqueta HTML semántica por tipo de bloque de texto. */
-export function textBlockTag(blockType: DocumentBlock['blockType']): 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'blockquote' {
+export function textBlockTag(blockType: DocumentBlock['blockType']): 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'blockquote' {
   switch (blockType) {
     case 'HEADING_1': return 'h1';
     case 'HEADING_2': return 'h2';
     case 'HEADING_3': return 'h3';
     case 'HEADING_4': return 'h4';
+    case 'HEADING_5': return 'h5';
+    case 'HEADING_6': return 'h6';
     case 'QUOTE':     return 'blockquote';
     default:          return 'p';
   }

@@ -74,6 +74,8 @@ export function epubDesignCss(roles: BookStyleMap, components: ComponentsConfig,
     roleRule('h2', roles.HEADING_2, body, ['page-break-after: avoid', 'hyphens: manual', '-webkit-hyphens: manual'], 3),
     roleRule('h3', roles.HEADING_3, body, ['page-break-after: avoid']),
     roleRule('h4', roles.HEADING_4, body, ['page-break-after: avoid']),
+    roleRule('h5', roles.HEADING_5, body, ['page-break-after: avoid']),
+    roleRule('h6', roles.HEADING_6, body, ['page-break-after: avoid']),
     // Título de portada (Título 1 en la Portada usa el rol TITLE en el PDF)
     roleRule('body.cover h1, body.titlepage h1', roles.TITLE, body),
     roleRule('blockquote', roles.QUOTE, body, ['padding: 0 1em']),

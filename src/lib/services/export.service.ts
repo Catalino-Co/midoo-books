@@ -225,6 +225,8 @@ function blocksToXhtml(
       case 'HEADING_2': lines.push(`  <h2 id="h-${xmlEsc(b.id)}"${cs}>${rich}</h2>`); break;
       case 'HEADING_3': lines.push(`  <h3${cs}>${rich}</h3>`); break;
       case 'HEADING_4': lines.push(`  <h4${cs}>${rich}</h4>`); break;
+      case 'HEADING_5': lines.push(`  <h5${cs}>${rich}</h5>`); break;
+      case 'HEADING_6': lines.push(`  <h6${cs}>${rich}</h6>`); break;
       case 'PARAGRAPH': {
         // Sangría y versalitas: la misma decisión que el PDF (paragraph-typography.ts).
         const t = ctx.treatments.get(b.id);
@@ -484,12 +486,14 @@ async function buildEpubZip(input: BookExportData, bookId: string): Promise<Uint
   const css = [
     ...fontFaceCss,
     `body { font-family: ${bookBaseFontFamily(data.layout)}; font-size: 1em; line-height: 1.5; margin: 0; padding: 0; }`,
-    'h1, h2, h3, h4 { font-family: inherit; }',
+    'h1, h2, h3, h4, h5, h6 { font-family: inherit; }',
     familyRule('p', roleStyles.PARAGRAPH.fontFamily),
     familyRule('h1', roleStyles.HEADING_1.fontFamily),
     familyRule('h2', roleStyles.HEADING_2.fontFamily),
     familyRule('h3', roleStyles.HEADING_3.fontFamily),
     familyRule('h4', roleStyles.HEADING_4.fontFamily),
+    familyRule('h5', roleStyles.HEADING_5.fontFamily),
+    familyRule('h6', roleStyles.HEADING_6.fontFamily),
     familyRule('blockquote', roleStyles.QUOTE.fontFamily),
     familyRule('.chapter-label', roleStyles.CHAPTER_OPENING_LABEL.fontFamily),
     familyRule('.chapter-title', roleStyles.CHAPTER_OPENING_TITLE.fontFamily),
@@ -820,6 +824,12 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
           break;
         case 'HEADING_4':
           children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_4 }));
+          break;
+        case 'HEADING_5':
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_5 }));
+          break;
+        case 'HEADING_6':
+          children.push(new Paragraph({ children: inlineRuns(text), heading: HeadingLevel.HEADING_6 }));
           break;
         case 'PARAGRAPH': {
           const t = docxTreat.get(block.id);

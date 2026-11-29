@@ -26,6 +26,7 @@ import type { SectionType } from '$lib/core/domain/section';
 import type { UpdateLayoutSettingsInput } from '$lib/core/domain/layout';
 import {
   buildDefaultBookStyles,
+  deriveMinorHeadingStyle,
   serializeBookStyles,
   type BookStyleDefinition,
   type BookStyleMap,
@@ -114,6 +115,9 @@ function buildStyles(base: { bodyFontSize: number; bodyLineHeight: number; parag
   for (const [role, patch] of Object.entries(o) as [BookStyleRole, Partial<BookStyleDefinition>][]) {
     merged[role] = { ...d[role], ...patch };
   }
+  // H5/H6 siguen al H4 de la plantilla salvo que la plantilla los defina.
+  if (!o.HEADING_5) merged.HEADING_5 = deriveMinorHeadingStyle(merged.HEADING_4, 5);
+  if (!o.HEADING_6) merged.HEADING_6 = deriveMinorHeadingStyle(merged.HEADING_4, 6);
   return serializeBookStyles(merged);
 }
 
