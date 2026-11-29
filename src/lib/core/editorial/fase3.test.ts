@@ -151,7 +151,7 @@ describe('fondo de página, tono y pie', () => {
   it('ajustes de sección: conserva otras claves de settingsJson', () => {
     const merged = mergeSectionDecoration('{"allowHeader":false}', { background: 'none', textTone: 'light' });
     expect(JSON.parse(merged!)).toEqual({ allowHeader: false, pageBackground: 'none', textTone: 'light' });
-    expect(parseSectionDecoration({ settingsJson: merged })).toEqual({ background: 'none', textTone: 'light' });
+    expect(parseSectionDecoration({ settingsJson: merged })).toEqual({ background: 'none', textTone: 'light', coverTextPosition: 'top', coverScrim: 'none' });
     expect(mergeSectionDecoration(null, { background: 'inherit', textTone: 'default' })).toBeNull();
   });
 

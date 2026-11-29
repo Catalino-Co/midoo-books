@@ -7,11 +7,22 @@
   import { backupsAvailable } from '$lib/services/backups.service';
   import ProjectImportDialog from '$lib/components/app/ProjectImportDialog.svelte';
   import { pickProject, projectsAvailable } from '$lib/services/project-import.service';
+  import { coversAvailable, coverThumbnailUrl } from '$lib/services/covers.service';
   import type { ProjectBundle } from '$lib/core/editorial/project-manifest';
 
   let showBackups = $state(false);
   let canBackup = $state(false);
   let canImportProject = $state(false);
+  /** Miniaturas de portada por id de libro (se piden una a una al main). */
+  let thumbs = $state<Record<string, string | null>>({});
+
+  async function loadThumbs(list: BookProject[]) {
+    if (!coversAvailable()) return;
+    for (const b of list) {
+      const url = await coverThumbnailUrl(b.id).catch(() => null);
+      thumbs = { ...thumbs, [b.id]: url };
+    }
+  }
   let project = $state<ProjectBundle | null>(null);
   let projectError = $state<string | null>(null);
 
@@ -43,6 +54,7 @@
     error   = null;
     try {
       books = await listBooks();
+      void loadThumbs(books);
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     } finally {
@@ -193,8 +205,13 @@
             >
               <!-- Portada -->
               <div class="book-cover">
-                <div class="book-cover-gradient"></div>
-                <span class="book-initials">{book.title.slice(0, 2).toUpperCase()}</span>
+                {#if thumbs[book.id]}
+                  <!-- Portada real del libro (miniatura renderizada de la sección Portada). -->
+                  <img class="book-cover-img" src={thumbs[book.id]} alt="" loading="lazy" />
+                {:else}
+                  <div class="book-cover-gradient"></div>
+                  <span class="book-initials">{book.title.slice(0, 2).toUpperCase()}</span>
+                {/if}
                 <!-- Badge de estado -->
                 <span class="status-badge" style:--status-color={statusColor(book.status)}>
                   {statusLabel(book.status)}
@@ -459,6 +476,14 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
+  }
+
+  .book-cover-img {
+    height: 100%;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
   }
 
   .book-cover-gradient {

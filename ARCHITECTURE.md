@@ -461,7 +461,7 @@ Con `bleedMm` > 0 y formato `print`, cada hoja del PDF mide `ancho + sangrado` �
 |---|---|---|
 | **PDF Pantalla** | `printToPDF` + BrowserWindow oculto | Dimensiones configuradas por CSS `@page`, RGB, optimizado para pantalla |
 | **PDF Impresión** | `printToPDF` + BrowserWindow oculto | Mismo motor, orientado a formato físico del libro |
-| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. **Diseño del libro** (`epub-design.ts`): estilos de rol en `em` relativos al párrafo (alineación, interlineado, márgenes, tamaños, color, mayúsculas), sangría y versalitas, títulos partidos, pies de figura, portadilla, ilustraciones a página completa en página propia, guionización del lector si el libro la usa; la apertura baja se limita a 4 em. **Estructura**: `epub:type` en `<body>` (frontmatter/bodymatter/backmatter + tipo), `landmarks`, `lang`/`xml:lang`, índice enlazado en la sección Índice. **Metadatos** (`epub-metadata.ts`): `urn:isbn` o `urn:uuid`, título y subtítulo, autor (`aut`), editorial, fecha, descripción, palabras clave, ISBN impreso (`dc:source`), serie (`belongs-to-collection`) y accesibilidad (`accessMode`, `accessModeSufficient`, `accessibilityFeature`, `accessibilityHazard`, `accessibilitySummary` generado o propio; sin declarar conformidad). Portada declarada (`cover-image` + `<meta name="cover">`: la de `book.coverAssetId` o la primera imagen de la Portada). TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
+| **EPUB** | `jszip` | EPUB 3 reflowable con NCX EPUB 2. **Diseño del libro** (`epub-design.ts`): estilos de rol en `em` relativos al párrafo (alineación, interlineado, márgenes, tamaños, color, mayúsculas), sangría y versalitas, títulos partidos, pies de figura, portadilla, ilustraciones a página completa en página propia, guionización del lector si el libro la usa; la apertura baja se limita a 4 em. **Estructura**: `epub:type` en `<body>` (frontmatter/bodymatter/backmatter + tipo), `landmarks`, `lang`/`xml:lang`, índice enlazado en la sección Índice. **Metadatos** (`epub-metadata.ts`): `urn:isbn` o `urn:uuid`, título y subtítulo, autor (`aut`), editorial, fecha, descripción, palabras clave, ISBN impreso (`dc:source`), serie (`belongs-to-collection`) y accesibilidad (`accessMode`, `accessModeSufficient`, `accessibilityFeature`, `accessibilityHazard`, `accessibilitySummary` generado o propio; sin declarar conformidad). Portada declarada (`cover-image` + `<meta name="cover">`): si el libro tiene sección Portada se usa su captura en JPG (imagen + texto, 2560 px de alto) y esa sección no va como página HTML; si no, `book.coverAssetId`. TOC navegable anidado (Parte → capítulo → Título 2, anclas `h-<id>`), páginas de Parte, imágenes (incluida la de apertura de capítulo) y fuentes propias embebidas. Etiquetas y citas bíblicas con clases `.badge` / `.verse` |
 | **DOCX** | `docx` | Word compatible. Estilos de párrafo, headings, imágenes embebidas |
 | **Markdown** | Serialización pura JS | Frontmatter YAML, un archivo con todas las secciones |
 
@@ -485,6 +485,15 @@ exportPdf(bookId, format)
   → IPC exports:saveFile (dialog nativo)
   → updateExportJob (status: completed, outputPath)
 ```
+
+
+### Portadas (Fase 7)
+- **Portada como imagen** (`electron/ipc/handlers/covers.handlers.ts`, `covers:renderJpeg`): `/export-render/<id>?only=cover&px=N` pinta solo la primera sección Portada, escalada al alto pedido, en `.cover-shot`. Una ventana offscreen de 600 × 600 la captura por teselas (desplazando `.cover-shot`) y las cose con `nativeImage.createFromBitmap` → JPEG. Es el mismo `BookPage` que el PDF y no depende del tamaño de la pantalla. Usos: portada para la tienda (2560 px, KDP recomienda 1600 × 2560), `cover-image` del EPUB y miniatura de la Biblioteca.
+- **Miniatura** (`covers:thumbnail`): `media/cover-thumb.jpg` (480 px) del libro; se regenera si es más vieja que el `updated_at` del libro, la maqueta, la sección Portada o sus bloques. Cola de una a la vez. Sin sección Portada: el asset `coverAssetId`.
+- **Posición del texto y velo** (`page-decoration.ts`): en Portada/Contraportada, `coverTextPosition` (`top` | `center` | `bottom`) y `coverScrim` (`none` | `top` | `bottom` | `full`, degradado oscuro a sangre para leer texto sobre fotos). Inspector de la sección en Contenido.
+- **Cubierta de impresión KDP** (`print-cover.ts`, `PrintCoverSheet.svelte`, ruta `/cover-render/<id>?paper=`, `covers:renderPrintPdf`): una hoja contraportada + lomo + portada con sangrado de 0,125 in. Lomo = páginas del interior (sin Portada ni Contraportada, redondeadas a par) × grosor del papel (blanco 0,002252 in, crema 0,0025, color estándar 0,002252, premium 0,002347). Texto del lomo (título · autor, vertical) solo con ≥ 80 páginas y si cabe a ≥ 7 pt con 1,6 mm de margen; color del lomo tomado del borde de la imagen de portada. Avisos: < 24 páginas, texto fuera de la zona segura (3,2 mm), tinta en la zona del código de barras (2 × 1,2 in a 0,25 in del lomo y del corte; se mide la tinta real: rectángulos de texto e imágenes). Vista previa con guías en Exportar → Portadas (el iframe no sirve: Electron no inyecta el preload en subframes).
+- **Interior para KDP**: `exports:renderPdf` con `interior: true` añade `&interior=1` y quita Portada/Contraportada del PDF de impresión (opción activada por defecto en Exportar).
+- El PDF de la cubierta es RGB (Chromium); KDP lo acepta, aunque recomienda CMYK.
 
 ---
 
@@ -604,7 +613,7 @@ Estas reglas son **no negociables**.
 **Fase D — Capacidades editoriales avanzadas**
 - Plantillas guardadas por el usuario (hoy: «Novela ilustrada» y «Devocional» integradas)
 - Estilos de párrafo adicionales: letra capital, verso/poesía, nota al pie
-- Generación de ISBN/barcode embebible en contraportada
+- Generación de ISBN/barcode embebible en contraportada (hoy se reserva la zona y KDP lo coloca)
 - Preflight report para PDF de imprenta
 
 ---

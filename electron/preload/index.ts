@@ -96,6 +96,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   templates: {
     importFonts:   (bookId, files)          => ipcRenderer.invoke('templates:importFonts', bookId, files),
   },
+  // ── Portada como imagen y cubierta de impresión ───────────────────────────
+  covers: {
+    renderJpeg:    (bookId, heightPx)       => ipcRenderer.invoke('covers:renderJpeg', bookId, heightPx),
+    thumbnail:     (bookId)                 => ipcRenderer.invoke('covers:thumbnail', bookId),
+    renderPrintPdf:(bookId, opts)           => ipcRenderer.invoke('covers:renderPrintPdf', bookId, opts),
+  },
 
   layout: {
     getByBookId:    (bookId)                => ipcRenderer.invoke('layout:getByBookId', bookId),

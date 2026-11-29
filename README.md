@@ -17,6 +17,7 @@ El texto vive en bloques estructurados (párrafos, títulos, citas, imágenes, a
 - **Plantillas** «Novela ilustrada» y «Devocional» al crear un libro, o solo su diseño sobre un libro existente.
 - **Vista previa paginada** a tamaño real con zoom, guías de caja de texto y zona segura.
 - **Exportación** a PDF de pantalla, PDF de imprenta (con sangrado al estilo KDP/IngramSpark), EPUB 3, DOCX y Markdown.
+- **Portadas**: la portada en JPG de 2560 px para la tienda (también es la portada del EPUB y la miniatura de la Biblioteca) y la **cubierta de impresión para KDP** (contraportada + lomo + portada con sangrado; lomo calculado por páginas y papel, texto en el lomo, zona del código de barras y avisos) con vista previa con guías.
 
 ## Stack
 

@@ -17,6 +17,11 @@
    *       las fuentes cargadas y TODAS las imágenes decodificadas;
    *       { ok: false, error }                    si algo falla.
    *   - Además se emite el evento 'export-ready' con el mismo detalle.
+   *
+   * Parámetros:
+   *   - interior=1         sin Portada ni Contraportada (interior para KDP: la cubierta va aparte).
+   *   - only=cover&px=N    solo la página de la Portada, escalada a N px de alto (para
+   *                        capturarla como imagen: portada de la tienda, EPUB, miniatura).
    */
   import { page } from '$app/stores';
   import { tick } from 'svelte';
@@ -30,12 +35,21 @@
   import { stripUnusedSoftHyphens } from '$lib/core/editorial/soft-hyphen-cleanup';
 
   type ReadyDetail =
-    | { ok: true; pages: number; widthMm: number; heightMm: number }
+    | { ok: true; pages: number; widthMm: number; heightMm: number; widthPx?: number; heightPx?: number }
     | { ok: false; error: string };
 
   let bookId = $derived($page.params.bookId);
 
   let format = $derived(($page.url.searchParams.get('format') ?? 'screen') === 'print' ? 'print' : 'screen');
+  let interior = $derived($page.url.searchParams.get('interior') === '1');
+  let onlyCover = $derived($page.url.searchParams.get('only') === 'cover');
+  let targetPx = $derived(Math.max(0, Math.min(10000, Number($page.url.searchParams.get('px') ?? 0) || 0)));
+
+  /** Alto de la hoja en px CSS (96 ppp) → escala para llegar a `targetPx`. */
+  function coverScale(l: PaginatedBookResult): number {
+    const { heightMm } = pageDimensionsMm(l.layoutSettings);
+    return targetPx > 0 ? targetPx / (heightMm * 96 / 25.4) : 1;
+  }
 
   let layout    = $state<PaginatedBookResult | null>(null);
   let assets    = $state<Asset[]>([]);
@@ -80,7 +94,12 @@
     try {
       assets = await listAssets(id);
       await ensureBookFontsLoaded(id, assets);
-      const snap = await loadBookLayoutSnapshot(id);
+      const full = await loadBookLayoutSnapshot(id);
+      const snap = onlyCover
+        ? { ...full, sections: full.sections.filter(s => s.sectionType === 'COVER').slice(0, 1) }
+        : interior
+          ? { ...full, sections: full.sections.filter(s => s.sectionType !== 'COVER' && s.sectionType !== 'BACK_COVER') }
+          : full;
       layout = await computePaginatedPreviewForBrowser(snap);
 
       await tick();
@@ -102,6 +121,15 @@
       }
 
       const sheet = sheetMm(layout);
+      if (onlyCover) {
+        const k = coverScale(layout);
+        const mm = pageDimensionsMm(layout.layoutSettings);
+        signal({
+          ok: true, pages: Math.min(1, layout.pages.length), widthMm: mm.widthMm, heightMm: mm.heightMm,
+          widthPx: Math.round(mm.widthMm * 96 / 25.4 * k), heightPx: Math.round(mm.heightMm * 96 / 25.4 * k),
+        });
+        return;
+      }
       signal({ ok: true, pages: layout.pages.length, widthMm: sheet.widthMm, heightMm: sheet.heightMm });
     } catch (e) {
       loadError = e instanceof Error ? e.message : String(e);
@@ -111,9 +139,9 @@
 
   $effect(() => { if (bookId) void load(bookId); });
 
-  /** Sangrado de imprenta efectivo (solo PDF de impresión). */
+  /** Sangrado de imprenta efectivo (solo PDF de impresión; nunca en la captura de portada). */
   function bleedFor(l: PaginatedBookResult): number {
-    return format === 'print' ? Math.max(0, l.layoutSettings.bleedMm ?? 0) : 0;
+    return format === 'print' && !onlyCover ? Math.max(0, l.layoutSettings.bleedMm ?? 0) : 0;
   }
 
   /** Tamaño de cada hoja del PDF (recorte + sangrado). */
@@ -136,6 +164,18 @@
   <div class="msg msg--error">Error: {loadError}</div>
 {:else if !layout}
   <div class="msg">Cargando…</div>
+{:else if onlyCover}
+  <!-- Captura de portada: una sola página escalada (transform, no zoom: el zoom de
+       Chromium es por origen y afectaría a la ventana principal). -->
+  {@const mm = pageDimensionsMm(layout.layoutSettings)}
+  {@const k = coverScale(layout)}
+  <div class="export-root cover-shot" style="width:{Math.round(mm.widthMm * 96 / 25.4 * k)}px;height:{Math.round(mm.heightMm * 96 / 25.4 * k)}px">
+    {#if layout.pages[0]}
+      <div style="width:{mm.widthMm}mm;height:{mm.heightMm}mm;transform:scale({k});transform-origin:0 0">
+        <BookPage {bookId} {layout} page={layout.pages[0]} {assets} mode="print" bleedMm={0} />
+      </div>
+    {/if}
+  </div>
 {:else}
   {@const sheet = sheetMm(layout)}
   <div class="export-root">
@@ -176,6 +216,18 @@
   }
   .export-trim {
     position: absolute;
+  }
+  /* Captura por teselas (covers.handlers.ts): la portada fija arriba a la izquierda y
+     el main la desplaza con transform; sin barras de desplazamiento. */
+  .cover-shot {
+    position: fixed;
+    left: 0;
+    top: 0;
+    overflow: hidden;
+  }
+  :global(html:has(.cover-shot)),
+  :global(body:has(.cover-shot)) {
+    overflow: hidden !important;
   }
   .export-page:last-child {
     break-after: auto;

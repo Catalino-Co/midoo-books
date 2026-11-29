@@ -6,6 +6,7 @@
     createExportJob, updateExportJob, listExportJobs, clearExportHistory,
   } from '$lib/services/export.service';
   import type { ExportJob, ExportType } from '$lib/core/domain/export';
+  import CoverExportPanel from '$lib/components/app/CoverExportPanel.svelte';
 
   let bookId = $derived($page.params.bookId);
 
@@ -15,6 +16,8 @@
 
   let selectedFormat = $state<FormatId>('pdf_screen');
   let markdownSingleFile = $state(true);
+  /** PDF impresión sin Portada ni Contraportada: el interior que pide KDP. */
+  let pdfInterior = $state(true);
   let exporting = $state(false);
   let statusMsg = $state<{ kind: 'success' | 'error' | 'info'; text: string } | null>(null);
   let history = $state<ExportJob[]>([]);
@@ -113,7 +116,7 @@
 
       switch (selectedFormat) {
         case 'pdf_screen':  result = await exportPdf(bookId, 'screen'); break;
-        case 'pdf_print':   result = await exportPdf(bookId, 'print');  break;
+        case 'pdf_print':   result = await exportPdf(bookId, 'print', { interior: pdfInterior }); break;
         case 'epub':        result = await exportEpub(bookId);           break;
         case 'markdown':    result = await exportMarkdown(bookId, { singleFile: markdownSingleFile }); break;
         case 'docx':        result = await exportDocx(bookId);           break;
@@ -226,6 +229,10 @@
         El PDF usará las dimensiones y márgenes configurados en la pestaña
         <strong>Diseño</strong> del libro.
       </p>
+      <label class="option-radio">
+        <input type="checkbox" bind:checked={pdfInterior} />
+        Interior para KDP: sin Portada ni Contraportada (la cubierta se exporta aparte, en «Portadas»)
+      </label>
     </div>
   {/if}
 
@@ -251,6 +258,9 @@
       </div>
     {/if}
   </div>
+
+  <!-- Portadas: JPG para la tienda y cubierta de impresión KDP -->
+  <CoverExportPanel {bookId} />
 
   <!-- History -->
   {#if history.length > 0}

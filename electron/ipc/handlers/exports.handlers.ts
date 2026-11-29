@@ -32,15 +32,35 @@ interface PdfRenderOptions {
    * firma por compatibilidad con ElectronAdapter.
    */
   baseUrl?: string;
+  /** Sin Portada ni Contraportada (interior para KDP). */
+  interior?: boolean;
 }
 
 /**
  * Renderiza el libro a PDF con la MISMA ruta y el MISMO componente de página que la
  * vista previa (/export-render usa BookPage.svelte).
  */
-async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promise<Buffer> {
+async function renderBookPdf(bookId: string, format: 'screen' | 'print', interior = false): Promise<Buffer> {
   const safeFormat = format === 'print' ? 'print' : 'screen';
-  const url = uiUrl(`/export-render/${encodeURIComponent(bookId)}?format=${safeFormat}`);
+  // interior=1: sin Portada ni Contraportada (el interior que pide KDP; la cubierta va aparte).
+  const query = `format=${safeFormat}${interior && safeFormat === 'print' ? '&interior=1' : ''}`;
+  const { raw } = await renderRouteToPdf(bookId, `/export-render/${encodeURIComponent(bookId)}?${query}`);
+  return withBookMetadata(bookId, raw, safeFormat);
+}
+
+/** Cubierta de impresión para KDP (/cover-render): PDF + medidas y avisos. */
+export async function renderPrintCoverPdf(bookId: string, paper: string): Promise<{ pdf: Buffer; info: unknown }> {
+  const safePaper = ['white', 'cream', 'color-standard', 'color-premium'].includes(paper) ? paper : 'white';
+  const { raw, ready } = await renderRouteToPdf(bookId, `/cover-render/${encodeURIComponent(bookId)}?paper=${safePaper}`, false);
+  return { pdf: await withBookMetadata(bookId, raw, 'print', 'Cubierta — '), info: (ready as { info?: unknown }).info ?? null };
+}
+
+/**
+ * Abre una ruta de la UI en una ventana oculta, espera window.__exportReady (layout
+ * pintado, fuentes e imágenes listas) y la imprime a PDF con el tamaño de su @page.
+ */
+async function renderRouteToPdf(bookId: string, routePath: string, outline = true): Promise<{ raw: Buffer; ready: Record<string, unknown> }> {
+  const url = uiUrl(routePath);
 
   const win = new BrowserWindow({
     // show:false puede dejar el compositor inactivo (páginas en blanco en printToPDF):
@@ -105,18 +125,26 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
       printBackground:   true,
       // Marcadores del PDF a partir de los títulos (h1 Parte/Capítulo, h2, h3…).
       // Chromium los arma desde la estructura etiquetada del documento.
-      generateTaggedPDF:       true,
-      generateDocumentOutline: true,
+      generateTaggedPDF:       outline,
+      generateDocumentOutline: outline,
     });
     console.log(`[PDF] printToPDF en ${((Date.now() - tReady) / 1000).toFixed(1)} s`);
-    // Metadatos del libro (autor, asunto, idioma…): Chromium solo pone el título.
+    return { raw, ready: ready as unknown as Record<string, unknown> };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+}
+
+/** Metadatos del libro (autor, asunto, idioma, palabras clave): Chromium solo pone el título. */
+async function withBookMetadata(bookId: string, raw: Buffer, format: 'screen' | 'print', titlePrefix = ''): Promise<Buffer> {
+  {
     try {
       const book = BookRepo.getBookById(bookId);
       if (!book) return raw;
       const pub = parsePublicationMetadata(book.publicationJson);
-      const isbn = normalizeIsbn(safeFormat === 'print' ? (pub.isbnPrint || pub.isbn) : (pub.isbn || pub.isbnPrint));
+      const isbn = normalizeIsbn(format === 'print' ? (pub.isbnPrint || pub.isbn) : (pub.isbn || pub.isbnPrint));
       const enriched = await applyPdfMetadata(raw, {
-        title: book.subtitle?.trim() ? `${book.title} — ${book.subtitle}` : book.title,
+        title: titlePrefix + (book.subtitle?.trim() ? `${book.title} — ${book.subtitle}` : book.title),
         author: book.authorName,
         subject: book.description || book.subtitle,
         // El PDF no tiene campo de ISBN: va entre las palabras clave (así lo leen las tiendas).
@@ -128,8 +156,6 @@ async function renderBookPdf(bookId: string, format: 'screen' | 'print'): Promis
       console.warn('[PDF] No se pudieron escribir los metadatos:', err);
       return raw;
     }
-  } finally {
-    if (!win.isDestroyed()) win.destroy();
   }
 }
 
@@ -183,7 +209,7 @@ export function registerExportHandlers(): void {
   // PDF via printToPDF ──────────────────────────────────────────────────────────
 
   ipcMain.handle('exports:renderPdf', async (_e, bookId: string, opts: PdfRenderOptions) =>
-    safeAsync(() => renderBookPdf(bookId, opts.format)),
+    safeAsync(() => renderBookPdf(bookId, opts.format, !!opts.interior)),
   );
 
   // Guardar archivo con diálogo nativo ─────────────────────────────────────────

@@ -213,7 +213,7 @@ export class ElectronAdapter implements IPlatformAdapter {
     await this.api.exports.clearHistory(bookId);
   }
 
-  async renderBookPdf(bookId: string, opts: { format: 'screen' | 'print'; baseUrl: string }): Promise<Buffer> {
+  async renderBookPdf(bookId: string, opts: { format: 'screen' | 'print'; baseUrl: string; interior?: boolean }): Promise<Buffer> {
     return unwrap(await this.api.exports.renderPdf(bookId, opts));
   }
 

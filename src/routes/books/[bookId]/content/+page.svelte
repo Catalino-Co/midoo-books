@@ -122,7 +122,7 @@
     type VerseFrame,
   } from '$lib/core/editorial/composite-blocks';
   import { blockSupportsAnchor, mergeAnchorIntoMetadata, parseBlockAnchor } from '$lib/core/editorial/block-placement';
-  import { mergeSectionDecoration, parseSectionDecoration } from '$lib/core/editorial/page-decoration';
+  import { mergeSectionDecoration, parseSectionDecoration, type CoverScrim, type CoverTextPosition } from '$lib/core/editorial/page-decoration';
   import SectionTypeSelect from '$lib/components/SectionTypeSelect.svelte';
   import MarkdownImportUnifiedModal from '$lib/components/MarkdownImportUnifiedModal.svelte';
   import type {
@@ -758,6 +758,8 @@
   let insp_sH2StartsPage   = $state(false);
   let insp_sTocHeadings    = $state(true);
   let insp_sLightText      = $state(false);
+  let insp_sCoverPos       = $state<CoverTextPosition>('top');
+  let insp_sCoverScrim     = $state<CoverScrim>('none');
 
   // Bloque
   let insp_bType           = $state<BlockType>(DEFAULT_BLOCK_TYPE);
@@ -1075,6 +1077,8 @@
     const deco = parseSectionDecoration(s);
     insp_sNoBackground = deco.background === 'none';
     insp_sLightText    = deco.textTone === 'light';
+    insp_sCoverPos     = deco.coverTextPosition ?? 'top';
+    insp_sCoverScrim   = deco.coverScrim ?? 'none';
     const st = parseSectionStructure(s.settingsJson);
     insp_sLabel        = st.label;
     insp_sSubtitle     = st.subtitle;
@@ -1217,7 +1221,13 @@
         settingsJson:    mergeSectionStructure(
           mergeSectionDecoration(
             sections.find(s => s.id === selectedSectionId)?.settingsJson ?? null,
-            { background: insp_sNoBackground ? 'none' : 'inherit', textTone: insp_sLightText ? 'light' : 'default' },
+            {
+              background: insp_sNoBackground ? 'none' : 'inherit',
+              textTone: insp_sLightText ? 'light' : 'default',
+              ...(insp_sType === 'COVER' || insp_sType === 'BACK_COVER'
+                ? { coverTextPosition: insp_sCoverPos, coverScrim: insp_sCoverScrim }
+                : {}),
+            },
           ),
           { label: insp_sLabel, subtitle: insp_sSubtitle, h2StartsPage: insp_sH2StartsPage, tocHeadings: insp_sTocHeadings },
         ),
@@ -2961,6 +2971,31 @@
               onchange={() => { markInspectorDirty(); onInspectorBlur(); }}
             />
           </div>
+
+          {#if insp_sType === 'COVER' || insp_sType === 'BACK_COVER'}
+            <!-- Diseño de portada: dónde va el texto y un degradado para que se lea. -->
+            <div class="insp-field">
+              <label class="insp-label" for="is-cover-pos">Texto de la portada</label>
+              <select id="is-cover-pos" class="insp-input" bind:value={insp_sCoverPos}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                <option value="top">Arriba</option>
+                <option value="center">Centrado</option>
+                <option value="bottom">Abajo</option>
+              </select>
+              <span class="insp-hint">Los bloques «Anclar al pie» (autor, editorial) siguen abajo.</span>
+            </div>
+            <div class="insp-field">
+              <label class="insp-label" for="is-cover-scrim">Degradado para leer el texto</label>
+              <select id="is-cover-scrim" class="insp-input" bind:value={insp_sCoverScrim}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                <option value="none">Ninguno</option>
+                <option value="top">Oscuro arriba</option>
+                <option value="bottom">Oscuro abajo</option>
+                <option value="full">Velo oscuro en toda la imagen</option>
+              </select>
+              <span class="insp-hint">Úsalo con «Texto claro» cuando la imagen sea clara o tenga mucho detalle.</span>
+            </div>
+          {/if}
 
           <div class="insp-divider"></div>
 

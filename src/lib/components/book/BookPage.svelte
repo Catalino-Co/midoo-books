@@ -313,6 +313,8 @@
     && (pageBg.kind !== 'image' || !!assetUrlFor(pageBg.assetId)),
   );
   let lightText = $derived(sectionDec.textTone === 'light');
+  let coverTextPosition = $derived(sectionDec.coverTextPosition ?? 'top');
+  let coverScrim = $derived(sectionDec.coverScrim ?? 'none');
 
   let pageStyle = $derived([
     `width:${frame.pageWidthMm}mm`,
@@ -467,11 +469,20 @@
       {/if}
     {/if}
 
+    {#if isCoverPage && coverScrim !== 'none'}
+      <!-- Degradado bajo el texto de la portada (a sangre, sobre la imagen). -->
+      <div class="bp-cover-scrim bp-cover-scrim--{coverScrim}" style={bleedStyle} aria-hidden="true"></div>
+    {/if}
+
     <div class="bp-box" class:bp-box--light={lightText} style={boxStyle}>
+      {#if isCoverPage && coverTextPosition !== 'top'}
+        <!-- Portada con el texto centrado o abajo: el espacio libre va antes del texto. -->
+        <div class="bp-cover-spacer" aria-hidden="true"></div>
+      {/if}
       {#each flowPlacements as pl, pi (`${pl.block?.id ?? pl.syntheticType ?? 'syn'}-${pi}-${pl.textOverride ?? ''}`)}
         {#if pi === firstAnchoredIdx}
           <!-- Empuja los bloques anclados al pie de la caja de texto -->
-          <div class="bp-anchor-spacer" aria-hidden="true"></div>
+          <div class="bp-anchor-spacer" class:bp-anchor-spacer--share={isCoverPage && coverTextPosition === 'center'} class:bp-anchor-spacer--none={isCoverPage && coverTextPosition === 'bottom'} aria-hidden="true"></div>
         {/if}
         {#if pl.syntheticType === 'TOC'}
           <div class="bp-block">
@@ -694,6 +705,25 @@
       text-shadow: none;
     }
   }
+  /* Portada: texto centrado (el espacio libre se reparte con el de los bloques anclados)
+     o abajo (todo el espacio libre antes del texto). */
+  .bp-cover-spacer {
+    flex: 1 0 0;
+  }
+  .bp-anchor-spacer.bp-anchor-spacer--share {
+    margin-top: 0;
+    flex: 1 0 0;
+  }
+  .bp-anchor-spacer.bp-anchor-spacer--none {
+    margin-top: 0;
+  }
+  .bp-cover-scrim {
+    position: absolute;
+    pointer-events: none;
+  }
+  .bp-cover-scrim--top { background: linear-gradient(to bottom, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.25) 38%, transparent 62%); }
+  .bp-cover-scrim--bottom { background: linear-gradient(to top, rgba(0, 0, 0, 0.66) 0%, rgba(0, 0, 0, 0.28) 38%, transparent 64%); }
+  .bp-cover-scrim--full { background: rgba(0, 0, 0, 0.42); }
   .bp-anchor-spacer {
     margin-top: auto;
     flex: 0 0 0;

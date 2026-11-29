@@ -27,6 +27,16 @@ import type {
 import type { ProjectBundle } from '$lib/core/editorial/project-manifest';
 
 declare global {
+  /** Medidas de la cubierta de impresión (cover-render). */
+  interface PrintCoverInfo {
+    interiorPages: number;
+    spineMm: number;
+    widthMm: number;
+    heightMm: number;
+    spineText: boolean;
+    warnings: string[];
+  }
+
   interface DbBackupItem {
     file: string;
     kind: 'diaria' | 'antes-de-migrar' | 'antes-de-restaurar' | 'antes-de-borrar' | 'manual';
@@ -127,12 +137,18 @@ declare global {
         importFonts(bookId: string, files: string[]):             Promise<{ imported: Asset[]; skipped: number } | { error: string }>;
       };
 
+      covers: {
+        renderJpeg(bookId: string, heightPx?: number):            Promise<{ jpeg: Uint8Array; widthPx: number; heightPx: number } | null | { error: string }>;
+        thumbnail(bookId: string):                                Promise<{ storagePath: string; version: number } | null>;
+        renderPrintPdf(bookId: string, opts: { paper: string }):  Promise<{ pdf: Uint8Array; info: PrintCoverInfo } | { error: string }>;
+      };
+
       exports: {
         create(input: CreateExportJobInput):                                                           Promise<ExportJob | { error: string }>;
         update(id: string, updates: UpdateExportJobInput):                                             Promise<ExportJob | null | { error: string }>;
         listByBook(bookId: string, limit?: number):                                                    Promise<ExportJob[] | { error: string }>;
         clearHistory(bookId: string):                                                                  Promise<number | { error: string }>;
-        renderPdf(bookId: string, opts: { format: 'screen' | 'print'; baseUrl: string }):             Promise<Buffer | { error: string }>;
+        renderPdf(bookId: string, opts: { format: 'screen' | 'print'; baseUrl: string; interior?: boolean }):             Promise<Buffer | { error: string }>;
         saveFile(buffer: Buffer, name: string, filters: { name: string; extensions: string[] }[]):    Promise<{ success: boolean; path?: string; canceled?: boolean } | { error: string }>;
       };
     };

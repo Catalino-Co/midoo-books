@@ -294,7 +294,7 @@ export class WebAdapter implements IPlatformAdapter {
   clearExportHistory(_bookId: string): Promise<void> {
     return Promise.resolve();
   }
-  renderBookPdf(_bookId: string, _opts: { format: 'screen' | 'print'; baseUrl: string }): Promise<Buffer> {
+  renderBookPdf(_bookId: string, _opts: { format: 'screen' | 'print'; baseUrl: string; interior?: boolean }): Promise<Buffer> {
     return Promise.reject(new Error('WebAdapter: PDF solo en Electron.'));
   }
   saveExportFile(_buffer: Buffer, _name: string, _filters: { name: string; extensions: string[] }[]): Promise<{ success: boolean; path?: string; canceled?: boolean }> {

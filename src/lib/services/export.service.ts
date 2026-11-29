@@ -25,6 +25,7 @@ import { paragraphTreatments, wrapLeadingWords, type ParagraphTreatment } from '
 import { parseTypographyConfig } from '$lib/core/editorial/typography-config';
 import { epubBodyClass, epubDesignCss, epubMatter, epubSectionType } from '$lib/core/editorial/epub-design';
 import { epubIdentifier, epubMetadataLines } from '$lib/core/editorial/epub-metadata';
+import { coversAvailable, renderCoverJpeg } from '$lib/services/covers.service';
 import { parsePublicationMetadata } from '$lib/core/editorial/publication-metadata';
 import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
 import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
@@ -409,13 +410,31 @@ function epubInBookToc(data: BookExportData, tocSections: DocumentSection[], cfg
   ].filter(Boolean).join('\n');
 }
 
-async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8Array> {
+async function buildEpubZip(input: BookExportData, bookId: string): Promise<Uint8Array> {
   const JSZip = (await import('jszip')).default;
   const { assetDisplayUrl } = await import('$lib/services/assets.service');
   const zip = new JSZip();
 
+  // Portada renderizada (imagen + texto, igual que en el PDF) → cover-image. La sección
+  // Portada deja de ser una página del EPUB: KDP advierte que una página HTML de portada
+  // además de la declarada puede salir dos veces. Sin la app de escritorio (o sin
+  // Portada), se mantiene lo de antes: la sección como página y su imagen como portada.
+  let renderedCover: Uint8Array | null = null;
+  if (input.sections.some(s => s.sectionType === 'COVER') && coversAvailable()) {
+    try {
+      renderedCover = (await renderCoverJpeg(bookId, 2560))?.jpeg ?? null;
+    } catch (err) {
+      console.warn('[EPUB] No se pudo renderizar la portada; se usa la sección como página.', err);
+    }
+  }
+  const data: BookExportData = renderedCover
+    ? { ...input, sections: input.sections.filter(s => s.sectionType !== 'COVER') }
+    : input;
+
   // mimetype — must be first, uncompressed
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
+  // (después de mimetype: tiene que ser la primera entrada del ZIP)
+  if (renderedCover) zip.file('OEBPS/images/cover.jpg', renderedCover);
 
   // META-INF/container.xml
   zip.file('META-INF/container.xml', [
@@ -582,9 +601,13 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
       .map(b => parseImageBlockContent(b.contentJson).assetId)
       .find((id): id is string => !!id && assetFilenames.has(id))
     : undefined;
-  const coverAssetId = data.book.coverAssetId && assetFilenames.has(data.book.coverAssetId)
-    ? data.book.coverAssetId
-    : coverBlockAsset ?? null;
+  const coverAssetId = renderedCover
+    ? null
+    : data.book.coverAssetId && assetFilenames.has(data.book.coverAssetId)
+      ? data.book.coverAssetId
+      : coverBlockAsset ?? null;
+  const coverItemId = renderedCover ? 'cover-image' : coverAssetId ? `img-${coverAssetId}` : null;
+  if (renderedCover) manifestItems.push('    <item id="cover-image" href="images/cover.jpg" media-type="image/jpeg" properties="cover-image"/>');
 
   for (const img of imageEntries) {
     const filename = assetFilenames.get(img.assetId);
@@ -612,7 +635,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     ...epubMetadataLines(data.book, parsePublicationMetadata(data.book.publicationJson), a11yFacts,
       new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')),
     // EPUB 2 / Kindle: la portada también por <meta name="cover">.
-    coverAssetId ? `    <meta name="cover" content="img-${coverAssetId}"/>` : '',
+    coverItemId ? `    <meta name="cover" content="${coverItemId}"/>` : '',
     '  </metadata>',
     '  <manifest>',
     ...manifestItems,
@@ -1007,6 +1030,8 @@ export async function exportDocx(bookId: string): Promise<{ success: boolean; pa
 export async function exportPdf(
   bookId: string,
   format: 'screen' | 'print',
+  /** Solo impresión: sin Portada ni Contraportada (interior para KDP; la cubierta va aparte). */
+  opts: { interior?: boolean } = {},
 ): Promise<{ success: boolean; path?: string; canceled?: boolean }> {
   const api = getPlatformAdapter();
 
@@ -1014,10 +1039,11 @@ export async function exportPdf(
   const baseUrl = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
 
   const data = await buildBookExportData(bookId);
-  const pdfBuffer = await api.renderBookPdf(bookId, { format, baseUrl });
+  const interior = format === 'print' && !!opts.interior;
+  const pdfBuffer = await api.renderBookPdf(bookId, { format, baseUrl, interior });
 
   const safeTitle = data.book.title.replace(/[/\\?%*:|"<>]/g, '-');
-  const suffix = format === 'print' ? '_impresion' : '_pantalla';
+  const suffix = format === 'print' ? (interior ? '_interior' : '_impresion') : '_pantalla';
 
   return api.saveExportFile(
     pdfBuffer,

@@ -108,9 +108,17 @@ export function gridBackgroundSvg(widthMm: number, heightMm: number, opacity: nu
 export type SectionBackgroundMode = 'inherit' | 'none';
 export type SectionTextTone = 'default' | 'light';
 
+/** Portada / contraportada: dónde va el texto sobre la imagen. */
+export type CoverTextPosition = 'top' | 'center' | 'bottom';
+/** Degradado oscuro bajo el texto para que se lea sobre cualquier imagen. */
+export type CoverScrim = 'none' | 'top' | 'bottom' | 'full';
+
 export interface SectionDecoration {
   background: SectionBackgroundMode;
   textTone: SectionTextTone;
+  /** Solo Portada/Contraportada. undefined al escribir = no se toca. */
+  coverTextPosition?: CoverTextPosition;
+  coverScrim?: CoverScrim;
 }
 
 export function parseSectionDecoration(
@@ -120,6 +128,8 @@ export function parseSectionDecoration(
   return {
     background: o.pageBackground === 'none' ? 'none' : 'inherit',
     textTone: o.textTone === 'light' ? 'light' : 'default',
+    coverTextPosition: o.coverTextPosition === 'center' || o.coverTextPosition === 'bottom' ? o.coverTextPosition : 'top',
+    coverScrim: o.coverScrim === 'top' || o.coverScrim === 'bottom' || o.coverScrim === 'full' ? o.coverScrim : 'none',
   };
 }
 
@@ -130,5 +140,13 @@ export function mergeSectionDecoration(settingsJson: string | null | undefined, 
   else delete root.pageBackground;
   if (d.textTone === 'light') root.textTone = 'light';
   else delete root.textTone;
+  if (d.coverTextPosition !== undefined) {
+    if (d.coverTextPosition === 'top') delete root.coverTextPosition;
+    else root.coverTextPosition = d.coverTextPosition;
+  }
+  if (d.coverScrim !== undefined) {
+    if (d.coverScrim === 'none') delete root.coverScrim;
+    else root.coverScrim = d.coverScrim;
+  }
   return Object.keys(root).length ? JSON.stringify(root) : null;
 }
