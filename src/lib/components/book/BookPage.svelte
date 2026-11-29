@@ -54,7 +54,9 @@
   } from '$lib/core/editorial/page-furniture';
   import {
     parseSeparatorContent,
-    separatorHeightPx,
+    separatorAccentBarCss,
+    separatorAccentOf,
+    separatorBlockHeightPx,
     separatorOrnamentSvg,
   } from '$lib/core/editorial/separator-content';
   import { compositeBlockHtml, isCompositeBlockType } from '$lib/core/editorial/composite-blocks';
@@ -590,11 +592,18 @@
 
         {:else if pl.block?.blockType === 'SEPARATOR'}
           {@const sep = parseSeparatorContent(pl.block.contentJson)}
-          <div
-            class="bp-block sep sep--{sep.ornament}"
-            style="height:{separatorHeightPx(sep.ornament)}px"
-            aria-hidden="true"
-          >{@html separatorOrnamentSvg(sep.ornament)}</div>
+          {#if sep.ornament === 'accent'}
+            <!-- Filete de acento: barra con color, grosor, ancho y alineación propios. -->
+            <div class="bp-block sep sep--accent" style="height:{separatorBlockHeightPx(sep)}px" aria-hidden="true">
+              <span style={separatorAccentBarCss(separatorAccentOf(sep), componentsConfig.headings.ruleColor)}></span>
+            </div>
+          {:else}
+            <div
+              class="bp-block sep sep--{sep.ornament}"
+              style="height:{separatorBlockHeightPx(sep)}px"
+              aria-hidden="true"
+            >{@html separatorOrnamentSvg(sep.ornament)}</div>
+          {/if}
 
         {:else if pl.block?.blockType === 'PAGE_BREAK'}
           <!-- salto de página explícito: ya es página separada -->
@@ -848,6 +857,8 @@
     max-width: 100%;
   }
   .sep--line :global(svg) { height: 3mm; opacity: 0.6; }
+  /* El filete ocupa el ancho de la caja; la barra se alinea con sus márgenes. */
+  .sep--accent { display: flow-root; }
   .sep--dots :global(svg) { height: 3.2mm; }
 
   /* ── Índice (las filas llevan CSS en línea: toc-html.ts) ── */

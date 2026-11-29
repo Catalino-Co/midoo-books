@@ -24,7 +24,7 @@ export interface FooterConfig {
   ornament: FooterOrnament;
 }
 
-export type FooterOrnament = 'none' | Exclude<SeparatorOrnament, 'space' | 'line'>;
+export type FooterOrnament = 'none' | Exclude<SeparatorOrnament, 'space' | 'line' | 'accent'>;
 export const FOOTER_ORNAMENTS: readonly FooterOrnament[] = ['none', 'laurel', 'flourish', 'diamond', 'asterism', 'dots'];
 
 export function footerOrnamentLabel(o: FooterOrnament): string {

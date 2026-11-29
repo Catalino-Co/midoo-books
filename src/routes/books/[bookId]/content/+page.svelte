@@ -105,8 +105,13 @@
     serializeSeparatorContent,
     separatorOrnamentLabel,
     separatorOrnamentSvg,
+    separatorAccentBarCss,
+    separatorAccentOf,
     SEPARATOR_ORNAMENTS,
+    SEPARATOR_ACCENT_ALIGNS,
+    DEFAULT_SEPARATOR_ACCENT,
     type SeparatorOrnament,
+    type SeparatorAccentConfig,
   } from '$lib/core/editorial/separator-content';
   import {
     BADGE_SHAPES,
@@ -816,6 +821,23 @@
   let insp_bImageWidthPercent = $state<number>(DEFAULT_IMAGE_WIDTH_PERCENT);
   let insp_bImageBleed     = $state(false);
   let insp_bSepOrnament    = $state<SeparatorOrnament>('line');
+  /** Filete de acento: color, grosor, ancho, alineación y espacios. */
+  let insp_bSepAccent      = $state<SeparatorAccentConfig>({ ...DEFAULT_SEPARATOR_ACCENT });
+  /** Color de acento del libro (filete de los títulos en Maqueta): el del filete si no tiene propio. */
+  let bookAccentColor = $derived(
+    bookLayoutSettings ? parseComponentsConfig(bookLayoutSettings.componentsConfigJson).headings.ruleColor : null,
+  );
+
+  /** Cambia un valor del filete y guarda (los números fuera de rango se ajustan al serializar). */
+  function patchSepAccent(patch: Partial<SeparatorAccentConfig>) {
+    insp_bSepAccent = separatorAccentOf({ ornament: 'accent', accent: { ...insp_bSepAccent, ...patch } });
+    markInspectorDirty();
+    void onInspectorBlur();
+  }
+
+  const SEP_ALIGN_LABELS: Record<SeparatorAccentConfig['align'], string> = {
+    left: 'Izquierda', center: 'Centro', right: 'Derecha',
+  };
   let insp_bBadgeShape     = $state<BadgeShape>(DEFAULT_BADGE_CONTENT.shape);
   let insp_bBadgeFill      = $state(DEFAULT_BADGE_CONTENT.fill);
   let insp_bBadgeStroke    = $state(DEFAULT_BADGE_CONTENT.stroke);
@@ -1151,9 +1173,11 @@
       insp_bImageWidthPercent = DEFAULT_IMAGE_WIDTH_PERCENT;
       insp_bImageBleed = false;
     }
-    insp_bSepOrnament = block.blockType === 'SEPARATOR'
-      ? parseSeparatorContent(block.contentJson).ornament
-      : 'line';
+    {
+      const sep = parseSeparatorContent(block.blockType === 'SEPARATOR' ? block.contentJson : null);
+      insp_bSepOrnament = sep.ornament;
+      insp_bSepAccent   = separatorAccentOf(sep);
+    }
     const badge = parseBadgeContent(block.blockType === 'BADGE' ? block.contentJson : null);
     insp_bBadgeShape  = badge.shape;
     insp_bBadgeFill   = badge.fill;
@@ -1336,7 +1360,7 @@
           textAlign:     insp_bTpTextAlign,
         });
       } else if (insp_bType === 'SEPARATOR') {
-        contentJsonPayload = serializeSeparatorContent({ ornament: insp_bSepOrnament });
+        contentJsonPayload = serializeSeparatorContent({ ornament: insp_bSepOrnament, accent: insp_bSepAccent });
       } else if (insp_bType === 'BADGE') {
         contentJsonPayload = serializeBadgeContent({ shape: insp_bBadgeShape, fill: insp_bBadgeFill, stroke: insp_bBadgeStroke });
       } else if (insp_bType === 'VERSE') {
@@ -2509,7 +2533,12 @@
                     {/if}
 
                   {:else if block.blockType === 'SEPARATOR'}
-                    <div class="write-separator">{#if parseSeparatorContent(block.contentJson).ornament === 'line'}· · ·{:else}{@html separatorOrnamentSvg(parseSeparatorContent(block.contentJson).ornament)}{/if}</div>
+                    {@const wsep = parseSeparatorContent(block.contentJson)}
+                    {#if wsep.ornament === 'accent'}
+                      <div class="write-separator write-separator--accent"><span style={separatorAccentBarCss({ ...separatorAccentOf(wsep), spaceAbovePt: 0 }, bookAccentColor)}></span></div>
+                    {:else}
+                      <div class="write-separator">{#if wsep.ornament === 'line'}· · ·{:else}{@html separatorOrnamentSvg(wsep.ornament)}{/if}</div>
+                    {/if}
 
                   {:else if block.blockType === 'PAGE_BREAK'}
                     <div class="write-page-break">
@@ -3435,9 +3464,69 @@
                     <option value={o}>{separatorOrnamentLabel(o)}</option>
                   {/each}
                 </select>
-                <div class="insp-ornament-preview" aria-hidden="true">{@html separatorOrnamentSvg(insp_bSepOrnament)}</div>
-                <span class="insp-hint">Úsalo bajo el título del capítulo, entre escenas o al cerrar una sección.</span>
+                {#if insp_bSepOrnament === 'accent'}
+                  <div class="insp-ornament-preview insp-ornament-preview--accent" aria-hidden="true">
+                    <span style={separatorAccentBarCss({ ...insp_bSepAccent, spaceAbovePt: 0 }, bookAccentColor)}></span>
+                  </div>
+                  <span class="insp-hint">Barra sólida, como el filete bajo el título de una portada. Su alto en la página es grosor + espacio arriba + espacio abajo.</span>
+                {:else}
+                  <div class="insp-ornament-preview" aria-hidden="true">{@html separatorOrnamentSvg(insp_bSepOrnament)}</div>
+                  <span class="insp-hint">Úsalo bajo el título del capítulo, entre escenas o al cerrar una sección.</span>
+                {/if}
               </div>
+
+              {#if insp_bSepOrnament === 'accent'}
+                <div class="insp-field">
+                  <label class="insp-label" for="ib-sep-color">Color</label>
+                  <ColorField
+                    id="ib-sep-color"
+                    value={insp_bSepAccent.color}
+                    inheritedColor={bookAccentColor}
+                    inheritedLabel={`Usa el color de acento del libro${bookAccentColor ? ` (${bookAccentColor})` : ''}, el del filete de los títulos en Maqueta.`}
+                    clearLabel="Usar el del libro"
+                    palette={blockColorPalette}
+                    onchange={(c) => patchSepAccent({ color: c })}
+                  />
+                </div>
+
+                <div class="insp-sep-grid">
+                  <div class="insp-field">
+                    <label class="insp-label" for="ib-sep-thick">Grosor (pt)</label>
+                    <input id="ib-sep-thick" class="insp-input" type="number" min="0.5" max="12" step="0.5"
+                      value={insp_bSepAccent.thicknessPt}
+                      onchange={(e) => patchSepAccent({ thicknessPt: Number((e.currentTarget as HTMLInputElement).value) })} />
+                  </div>
+                  <div class="insp-field">
+                    <label class="insp-label" for="ib-sep-width">Ancho (mm)</label>
+                    <input id="ib-sep-width" class="insp-input" type="number" min="5" max="200" step="1"
+                      value={insp_bSepAccent.widthMm}
+                      onchange={(e) => patchSepAccent({ widthMm: Number((e.currentTarget as HTMLInputElement).value) })} />
+                  </div>
+                  <div class="insp-field">
+                    <label class="insp-label" for="ib-sep-above">Espacio arriba (pt)</label>
+                    <input id="ib-sep-above" class="insp-input" type="number" min="0" max="72" step="1"
+                      value={insp_bSepAccent.spaceAbovePt}
+                      onchange={(e) => patchSepAccent({ spaceAbovePt: Number((e.currentTarget as HTMLInputElement).value) })} />
+                  </div>
+                  <div class="insp-field">
+                    <label class="insp-label" for="ib-sep-below">Espacio abajo (pt)</label>
+                    <input id="ib-sep-below" class="insp-input" type="number" min="0" max="72" step="1"
+                      value={insp_bSepAccent.spaceBelowPt}
+                      onchange={(e) => patchSepAccent({ spaceBelowPt: Number((e.currentTarget as HTMLInputElement).value) })} />
+                  </div>
+                </div>
+
+                <div class="insp-field">
+                  <span class="insp-label">Alineación</span>
+                  <div class="insp-seg" role="radiogroup" aria-label="Alineación del filete">
+                    {#each SEPARATOR_ACCENT_ALIGNS as al (al)}
+                      <button type="button" role="radio" aria-checked={insp_bSepAccent.align === al}
+                        class="insp-seg__btn" class:insp-seg__btn--on={insp_bSepAccent.align === al}
+                        onclick={() => patchSepAccent({ align: al })}>{SEP_ALIGN_LABELS[al]}</button>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
             {/if}
             <div class="insp-static-note insp-static-note--subtle">
               <p>Nota interna opcional (no se imprime).</p>
@@ -6589,6 +6678,17 @@
     justify-content: center;
   }
   .insp-ornament-preview :global(svg) { height: 22px; width: auto; }
+  /* Filete: la barra se alinea dentro de la muestra como en la página. */
+  .insp-ornament-preview--accent { display: block; padding: 14px 10px; }
+  .write-separator--accent { padding: 8px 0; letter-spacing: 0; }
+  .insp-sep-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+  .insp-seg { display: flex; border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; overflow: hidden; }
+  .insp-seg__btn {
+    flex: 1; padding: 6px 0; border: 0; background: transparent; cursor: pointer;
+    color: rgba(255,255,255,0.65); font-size: 12px;
+  }
+  .insp-seg__btn + .insp-seg__btn { border-left: 1px solid rgba(255,255,255,0.12); }
+  .insp-seg__btn--on { background: rgba(122,184,232,0.18); color: #fff; }
   .write-separator :global(svg) { height: 18px; width: auto; color: currentColor; }
   .insp-color { width: 44px; height: 26px; padding: 1px; border: 1px solid var(--border, #ddd); border-radius: 6px; background: transparent; cursor: pointer; }
   .write-block--VERSE, .write-block--BADGE { flex-wrap: wrap; }

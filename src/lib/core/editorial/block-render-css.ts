@@ -20,7 +20,7 @@ import { wrapLeadingWords } from './paragraph-typography';
 /** Fuente por defecto del libro si LayoutSettings.bodyFontFamily está vacío. */
 export const DEFAULT_BOOK_FONT_STACK = "Georgia, 'Times New Roman', serif";
 
-/** El alto del bloque SEPARATOR depende del ornamento: ver separatorHeightPx() en separator-content.ts. */
+/** El alto del bloque SEPARATOR depende del ornamento y, en el filete, de su configuración: ver separatorBlockHeightPx() en separator-content.ts. */
 
 /** Margen vertical (pt) por encima y por debajo de una imagen en el flujo. */
 export const IMAGE_BLOCK_MARGIN_PT = 6;

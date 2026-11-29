@@ -6,14 +6,70 @@
  * El alto de cada estilo es fijo y lo comparten el motor (paginación) y el render.
  */
 
-export const SEPARATOR_ORNAMENTS = ['line', 'diamond', 'flourish', 'laurel', 'asterism', 'dots', 'space'] as const;
+import { normalizeColorValue } from './color-value';
+
+export const SEPARATOR_ORNAMENTS = ['line', 'accent', 'diamond', 'flourish', 'laurel', 'asterism', 'dots', 'space'] as const;
 export type SeparatorOrnament = (typeof SEPARATOR_ORNAMENTS)[number];
+
+// ── Filete de acento ───────────────────────────────────────────────────────
+// Barra sólida configurable (como el filete naranja bajo el título de una portada):
+// color, grosor, ancho, alineación y espacio arriba/abajo. A diferencia de los demás
+// ornamentos, su alto depende de la configuración (separatorBlockHeightPx).
+
+export const SEPARATOR_ACCENT_ALIGNS = ['left', 'center', 'right'] as const;
+export type SeparatorAccentAlign = (typeof SEPARATOR_ACCENT_ALIGNS)[number];
+
+export interface SeparatorAccentConfig {
+  /** null = color de acento del libro (filete de los títulos, Maqueta). */
+  color: string | null;
+  /** Grosor en pt (0,5–12). */
+  thicknessPt: number;
+  /** Ancho en mm (5–200); nunca supera el ancho de la caja de texto. */
+  widthMm: number;
+  align: SeparatorAccentAlign;
+  /** Espacio sobre y bajo el filete, en pt (0–72). */
+  spaceAbovePt: number;
+  spaceBelowPt: number;
+}
+
+export const DEFAULT_SEPARATOR_ACCENT: SeparatorAccentConfig = {
+  color: null,
+  thicknessPt: 3,
+  widthMm: 25,
+  align: 'left',
+  spaceAbovePt: 10,
+  spaceBelowPt: 10,
+};
+
+/** Color de acento por defecto si el libro no define uno (mismo que Maqueta). */
+export const FALLBACK_ACCENT_COLOR = '#C8642A';
 
 export interface SeparatorBlockContent {
   ornament: SeparatorOrnament;
+  /** Solo con ornament = 'accent' (si falta, valores por defecto). */
+  accent?: SeparatorAccentConfig;
 }
 
 export const DEFAULT_SEPARATOR_CONTENT: SeparatorBlockContent = { ornament: 'line' };
+
+function num(v: unknown, fb: number, min: number, max: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fb;
+}
+
+export function normalizeSeparatorAccent(raw: unknown): SeparatorAccentConfig {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const d = DEFAULT_SEPARATOR_ACCENT;
+  return {
+    color: typeof o.color === 'string' ? normalizeColorValue(o.color) : null,
+    thicknessPt: num(o.thicknessPt, d.thicknessPt, 0.5, 12),
+    widthMm: num(o.widthMm, d.widthMm, 5, 200),
+    align: typeof o.align === 'string' && (SEPARATOR_ACCENT_ALIGNS as readonly string[]).includes(o.align)
+      ? o.align as SeparatorAccentAlign
+      : d.align,
+    spaceAbovePt: num(o.spaceAbovePt, d.spaceAbovePt, 0, 72),
+    spaceBelowPt: num(o.spaceBelowPt, d.spaceBelowPt, 0, 72),
+  };
+}
 
 export function parseSeparatorContent(contentJson: string | null | undefined): SeparatorBlockContent {
   if (!contentJson?.trim()) return { ...DEFAULT_SEPARATOR_CONTENT };
@@ -23,19 +79,66 @@ export function parseSeparatorContent(contentJson: string | null | undefined): S
       && (SEPARATOR_ORNAMENTS as readonly string[]).includes(o.ornament)
       ? o.ornament as SeparatorOrnament
       : DEFAULT_SEPARATOR_CONTENT.ornament;
-    return { ornament };
+    return ornament === 'accent'
+      ? { ornament, accent: normalizeSeparatorAccent(o.accent) }
+      : { ornament };
   } catch {
     return { ...DEFAULT_SEPARATOR_CONTENT };
   }
 }
 
 export function serializeSeparatorContent(c: SeparatorBlockContent): string | null {
+  if (c.ornament === 'accent') {
+    return JSON.stringify({ ornament: 'accent', accent: normalizeSeparatorAccent(c.accent ?? DEFAULT_SEPARATOR_ACCENT) });
+  }
   return c.ornament === DEFAULT_SEPARATOR_CONTENT.ornament ? null : JSON.stringify({ ornament: c.ornament });
+}
+
+/** Configuración del filete (normalizada) de un contenido cualquiera. */
+export function separatorAccentOf(c: SeparatorBlockContent): SeparatorAccentConfig {
+  return normalizeSeparatorAccent(c.accent ?? DEFAULT_SEPARATOR_ACCENT);
+}
+
+const PT_TO_PX = 96 / 72;
+
+/**
+ * Alto total del bloque en px CSS, con su configuración. Lo usan el motor (paginación)
+ * y el render: para el filete depende de grosor y espacios; el resto, del ornamento.
+ */
+export function separatorBlockHeightPx(c: SeparatorBlockContent): number {
+  if (c.ornament !== 'accent') return separatorHeightPx(c.ornament);
+  const a = separatorAccentOf(c);
+  return Math.ceil((a.spaceAbovePt + a.thicknessPt + a.spaceBelowPt) * PT_TO_PX);
+}
+
+/** Color efectivo del filete: el propio o el acento del libro. */
+export function separatorAccentColor(a: SeparatorAccentConfig, bookAccent?: string | null): string {
+  return a.color ?? normalizeColorValue(bookAccent) ?? FALLBACK_ACCENT_COLOR;
+}
+
+/**
+ * CSS en línea de la barra del filete (render y vista previa). Se dibuja con
+ * border-top, no con fondo, para que salga en el PDF aunque no se impriman fondos.
+ */
+export function separatorAccentBarCss(a: SeparatorAccentConfig, bookAccent?: string | null): string {
+  const margin = a.align === 'center' ? 'auto' : a.align === 'right' ? '0 0 0 auto' : '0 auto 0 0';
+  return [
+    'display:block',
+    'height:0',
+    `width:${a.widthMm}mm`,
+    'max-width:100%',
+    `border-top:${a.thicknessPt}pt solid ${separatorAccentColor(a, bookAccent)}`,
+    `margin:${margin}`,
+    // El espacio superior va como margen de la barra; el inferior lo completa el alto
+    // fijo del bloque (separatorBlockHeightPx). El contenedor usa flow-root.
+    `margin-top:${a.spaceAbovePt}pt`,
+  ].join(';');
 }
 
 export function separatorOrnamentLabel(o: SeparatorOrnament): string {
   switch (o) {
     case 'line':     return 'Línea fina';
+    case 'accent':   return 'Filete de acento';
     case 'diamond':  return 'Línea con rombo';
     case 'flourish': return 'Floritura';
     case 'laurel':   return 'Rama de laurel';
@@ -50,6 +153,8 @@ export function separatorHeightPx(o: SeparatorOrnament): number {
   switch (o) {
     case 'line':  return 24;
     case 'space': return 24;
+    // Valor por defecto; el alto real lo da separatorBlockHeightPx con la configuración.
+    case 'accent': return Math.ceil((DEFAULT_SEPARATOR_ACCENT.spaceAbovePt + DEFAULT_SEPARATOR_ACCENT.thicknessPt + DEFAULT_SEPARATOR_ACCENT.spaceBelowPt) * (96 / 72));
     case 'dots':  return 26;
     default:      return 34;
   }
@@ -64,6 +169,7 @@ export function separatorTextGlyph(o: SeparatorOrnament): string | null {
     case 'asterism': return '⁂';
     case 'dots':     return '·  ·  ·';
     case 'space':    return '';
+    // El filete se exporta como <hr/> con estilo (export.service.ts).
     default:         return null;
   }
 }
@@ -77,6 +183,9 @@ export function separatorOrnamentSvg(o: SeparatorOrnament): string {
   switch (o) {
     case 'line':
       return `${open}<path d="M30 8 H90" stroke-width="0.7"/></svg>`;
+    case 'accent':
+      // Muestra para listas y selectores; el bloque real usa separatorAccentBarCss.
+      return `${open}<path d="M6 8 H40" stroke-width="3" stroke-linecap="butt"/></svg>`;
     case 'diamond':
       return `${open}<path d="M14 8 H50 M70 8 H106" stroke-width="0.7"/>`
         + '<path d="M60 3.5 L64.5 8 L60 12.5 L55.5 8 Z" fill="currentColor" stroke="none"/>'

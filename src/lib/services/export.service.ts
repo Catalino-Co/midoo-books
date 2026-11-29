@@ -30,7 +30,7 @@ import { parsePublicationMetadata } from '$lib/core/editorial/publication-metada
 import { bookBaseFontFamily }  from '$lib/core/editorial/block-render-css';
 import { resolveBlockColor }   from '$lib/core/editorial/block-layout';
 import { pageDimensionsMm }    from '$lib/core/editorial/document-page-geometry';
-import { parseSeparatorContent, separatorTextGlyph } from '$lib/core/editorial/separator-content';
+import { parseSeparatorContent, separatorAccentColor, separatorAccentOf, separatorTextGlyph } from '$lib/core/editorial/separator-content';
 import { applyBadgeNumbering, parseBadgeContent, parseVerseContent } from '$lib/core/editorial/composite-blocks';
 import { inlinePlainText, parseInline, renderInlineHtml, safeHref, sliceInline } from '$lib/core/editorial/inline-markdown';
 import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
@@ -272,7 +272,16 @@ function blocksToXhtml(
       }
       case 'CENTERED_PHRASE': lines.push(`  <p class="centered"${cs}>${rich}</p>`); break;
       case 'SEPARATOR': {
-        const orn = parseSeparatorContent(b.contentJson).ornament;
+        const sepContent = parseSeparatorContent(b.contentJson);
+        const orn = sepContent.ornament;
+        if (orn === 'accent') {
+          // Filete de acento: <hr/> con borde del color y medidas del bloque.
+          const a = separatorAccentOf(sepContent);
+          const side = a.align === 'center' ? 'auto' : a.align === 'right' ? 'auto 0 auto auto' : '0 auto 0 0';
+          const color = xmlEsc(separatorAccentColor(a, components.headings.ruleColor));
+          lines.push(`  <hr class="accent-rule" style="border: 0; border-top: ${a.thicknessPt}pt solid ${color}; height: 0; width: ${a.widthMm}mm; max-width: 100%; margin: ${side}; margin-top: ${a.spaceAbovePt}pt; margin-bottom: ${a.spaceBelowPt}pt;"/>`);
+          break;
+        }
         const glyph = separatorTextGlyph(orn);
         if (glyph === null) lines.push('  <hr/>');
         else if (glyph === '') lines.push('  <p class="ornament">&#160;</p>');
@@ -966,12 +975,38 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
           }));
           break;
         }
-        case 'SEPARATOR':
+        case 'SEPARATOR': {
+          const sepContent = parseSeparatorContent(block.contentJson);
+          if (sepContent.ornament === 'accent') {
+            // Filete de acento: borde inferior del color y grosor del bloque; el ancho se
+            // consigue con sangrías (márgenes de Word por defecto: 1 in a cada lado).
+            const a = separatorAccentOf(sepContent);
+            const color = separatorAccentColor(a, docxComponents.headings.ruleColor);
+            const textWidthMm = Math.max(20, widthMm - 2 * 25.4);
+            const spare = Math.max(0, textWidthMm - a.widthMm);
+            const [left, right] = a.align === 'center' ? [spare / 2, spare / 2] : a.align === 'right' ? [spare, 0] : [0, spare];
+            children.push(new Paragraph({
+              children: [],
+              indent: { left: toTwips(left), right: toTwips(right) },
+              spacing: { before: Math.round(a.spaceAbovePt * 20), after: Math.round(a.spaceBelowPt * 20), line: 20, lineRule: 'exact' },
+              border: {
+                bottom: {
+                  style: BorderStyle.SINGLE,
+                  // Word mide el borde en octavos de punto (máx. 96 = 12 pt).
+                  size: Math.min(96, Math.max(2, Math.round(a.thicknessPt * 8))),
+                  space: 0,
+                  color: color.startsWith('#') ? color.slice(1) : 'auto',
+                },
+              },
+            }));
+            break;
+          }
           children.push(new Paragraph({
             children: [],
             border: { bottom: { style: BorderStyle.SINGLE, size: 6, space: 1, color: 'auto' } },
           }));
           break;
+        }
         case 'PAGE_BREAK':
           children.push(new Paragraph({
             children: [new TextRun({ text: '', break: 1 })],

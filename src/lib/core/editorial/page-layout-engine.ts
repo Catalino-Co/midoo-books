@@ -31,7 +31,7 @@ import {
   IMAGE_CAPTION_GAP_PT,
   IMAGE_CAPTION_LINE_HEIGHT,
 } from './block-render-css';
-import { parseSeparatorContent, separatorHeightPx } from './separator-content';
+import { parseSeparatorContent, separatorBlockHeightPx } from './separator-content';
 import { pageSpreadSide } from './page-layout-model';
 import { buildEditorialFrames } from './editorial-page-numbering';
 import {
@@ -600,7 +600,7 @@ class Paginator {
       }
       case 'SEPARATOR':
         return this.textMeasurement
-          ? separatorHeightPx(parseSeparatorContent(block.contentJson).ornament)
+          ? separatorBlockHeightPx(parseSeparatorContent(block.contentJson))
           : 40;
       case 'PAGE_BREAK':
         return 0;
