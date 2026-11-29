@@ -1,6 +1,7 @@
 {
   "name": "midoo-books",
   "version": "0.1.0",
+  "description": "Maquetación editorial de libros con exportación a PDF, EPUB y DOCX",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
@@ -13,7 +14,9 @@
     "start:build": "npm run build && cross-env MIDOO_LOAD_BUILD=1 electron .",
     "pack": "npm run build && electron-builder --dir",
     "dist": "npm run build && electron-builder --win",
+    "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac",
+    "dist:linux": "npm run build && electron-builder --linux",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -92,6 +95,25 @@
         }
       ],
       "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Office",
+      "maintainer": "MIDOO",
+      "synopsis": "Maquetación editorial de libros (PDF, EPUB, DOCX)"
     },
     "nsis": {
       "oneClick": false,

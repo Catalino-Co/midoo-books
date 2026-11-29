@@ -447,6 +447,11 @@ En producción (o con `MIDOO_LOAD_BUILD=1`) la ventana carga `app://midoo/` en l
 rutas absolutas (`/_app/...`) que bajo `file://` apuntan a la raíz del disco y dejaban la
 ventana en blanco.
 
+En desarrollo (sin empaquetar) el main comprueba al arrancar si Vite responde en
+`http://localhost:5178`. Si no responde y existe `build/`, pasa a `app://midoo/` (`forceBuildUi`,
+título «MIDOO Books — build del …»). Si tampoco hay build, muestra una página local de espera
+y reintenta cada 2 s hasta que Vite arranca (`electron/main/ui-origin.ts`, `index.ts`).
+
 - Implementado en `electron/main/app-protocol.ts` (`registerAppProtocol`, `resolveAppRequest`).
 - Archivos existentes en `build/` → se sirven tal cual (MIME por extensión, lectura desde ASAR).
 - Rutas sin extensión (`/library`, `/books/{id}/content`, recargas) → `200.html`; el router de SvelteKit resuelve en cliente.

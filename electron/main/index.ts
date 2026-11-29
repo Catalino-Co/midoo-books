@@ -30,7 +30,7 @@ import {
 import { registerAllHandlers } from '../ipc/index';
 import { registerMidooMediaProtocol } from './register-media-protocol';
 import { APP_SCHEME_PRIVILEGES, registerAppProtocol } from './app-protocol';
-import { DEV_URL, loadsUiFromBuild, uiUrl } from './ui-origin';
+import { DEV_URL, devServerReachable, forceBuildUi, loadsUiFromBuild, staticBuildDate, uiUrl } from './ui-origin';
 
 // registerSchemesAsPrivileged solo puede llamarse UNA vez y antes de app.ready:
 // todos los esquemas propios deben declararse aquí.
@@ -51,9 +51,48 @@ protocol.registerSchemesAsPrivileged([
 //   - Desarrollo (sin empaquetar): servidor de Vite en DEV_URL.
 //   - Producción (empaquetada) o MIDOO_LOAD_BUILD=1: build estático vía app://midoo/.
 //     MIDOO_LOAD_BUILD=1 permite probar el build sin empaquetar (`npm run start:build`).
-const isDev = !loadsUiFromBuild();
+//   - Desarrollo sin Vite (`npm run dev:electron` solo): se usa el build estático si
+//     existe; si no, una página con instrucciones que se reconecta sola cuando Vite arranca.
+let isDev = !loadsUiFromBuild();
+/** Desarrollo sin Vite ni build: la ventana espera al servidor. */
+let waitingForDevServer = false;
+/** Título de la ventana (en desarrollo indica de dónde sale la UI). */
+let windowTitle = 'MIDOO Books';
 
 let mainWindow: BrowserWindow | null = null;
+
+function formatBuildDate(d: Date): string {
+  return d.toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Página local mientras no hay servidor de Vite ni build estático. */
+function waitingPageUrl(): string {
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>MIDOO Books</title>
+<style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#1a1a2e;color:#e6e6f0;font:15px/1.6 -apple-system,system-ui,sans-serif}
+main{max-width:560px;padding:32px}h1{font-size:20px;margin:0 0 12px}code{background:#2a2a44;padding:2px 6px;border-radius:4px}
+p.small{opacity:.7;font-size:13px}</style></head><body><main>
+<h1>Esperando la interfaz de desarrollo…</h1>
+<p>La app de escritorio en modo desarrollo carga la interfaz desde Vite (<code>${DEV_URL}</code>), que no está en marcha.</p>
+<p>Abre otra terminal y ejecuta <code>npm run dev:web</code>; esta ventana se conectará sola.<br>
+O cierra la app y usa <code>npm run dev</code> (arranca las dos cosas).</p>
+<p class="small">Para probar la app sin Vite: <code>npm run start:build</code>.</p>
+</main></body></html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+}
+
+/** Reintenta el servidor de Vite cada 2 s y carga la UI cuando responde. */
+function pollDevServer(): void {
+  const timer = setInterval(async () => {
+    if (!mainWindow) { clearInterval(timer); return; }
+    if (await devServerReachable(1000)) {
+      clearInterval(timer);
+      waitingForDevServer = false;
+      console.log(`[Main] Vite respondió; cargando ${DEV_URL}`);
+      void mainWindow.loadURL(DEV_URL);
+      mainWindow.webContents.openDevTools({ mode: 'detach' });
+    }
+  }, 2000);
+}
 
 // ─── Creación de ventana ────────────────────────────────────────────────────
 
@@ -63,7 +102,7 @@ function createWindow(): void {
     height: 900,
     minWidth: 1024,
     minHeight: 600,
-    title: 'MIDOO Books',
+    title: windowTitle,
     // Color de fondo igual al de la app para evitar flash blanco al cargar
     backgroundColor: '#1a1a2e',
     show: false, // Se muestra cuando esté lista (ver 'ready-to-show')
@@ -81,7 +120,10 @@ function createWindow(): void {
   });
 
   // En desarrollo: cargar el servidor de Vite y abrir DevTools
-  if (isDev) {
+  if (isDev && waitingForDevServer) {
+    mainWindow.loadURL(waitingPageUrl());
+    pollDevServer();
+  } else if (isDev) {
     mainWindow.loadURL(DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -109,11 +151,16 @@ function createWindow(): void {
     return { action: 'allow' };
   });
 
+  // En desarrollo con el build estático, el título avisa de qué build se ve.
+  if (windowTitle !== 'MIDOO Books') {
+    mainWindow.on('page-title-updated', e => e.preventDefault());
+  }
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 
-  console.log(`[Main] Ventana creada (${isDev ? 'desarrollo' : 'producción'})`);
+  console.log(`[Main] Ventana creada (${isDev ? 'desarrollo' : app.isPackaged ? 'producción' : 'build estático'})`);
 }
 
 // ─── Ciclo de vida de la aplicación ─────────────────────────────────────────
@@ -139,12 +186,27 @@ app.whenReady().then(async () => {
   // 3. Protocolo local para servir imágenes del libro (PARTE 8)
   registerMidooMediaProtocol();
 
-  // 4. Protocolo app:// para servir la UI desde el build estático
+  // 4. Desarrollo sin Vite: build estático si existe; si no, página de espera.
+  if (isDev && !(await devServerReachable())) {
+    const built = staticBuildDate();
+    if (built) {
+      forceBuildUi();
+      isDev = false;
+      windowTitle = `MIDOO Books — build del ${formatBuildDate(built)}`;
+      console.warn(`[Main] Vite no responde en ${DEV_URL}: cargo el build estático del ${formatBuildDate(built)}.`);
+      console.warn('[Main] Los cambios del código no se verán hasta `npm run build` (o usa `npm run dev`).');
+    } else {
+      waitingForDevServer = true;
+      console.warn(`[Main] Vite no responde en ${DEV_URL} y no hay build estático: esperando a \`npm run dev:web\`.`);
+    }
+  }
+
+  // 5. Protocolo app:// para servir la UI desde el build estático
   if (!isDev) {
     registerAppProtocol();
   }
 
-  // 5. Crear la ventana principal
+  // 6. Crear la ventana principal
   createWindow();
 
   // macOS: re-crear ventana al hacer clic en el ícono del dock

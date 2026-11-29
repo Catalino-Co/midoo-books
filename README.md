@@ -33,7 +33,7 @@ El texto vive en bloques estructurados (párrafos, títulos, citas, imágenes, a
 ## Requisitos
 
 - Node.js 18 o superior y npm 9 o superior
-- macOS (Apple Silicon o Intel) o Windows 10/11 x64. Linux funciona para desarrollo.
+- macOS (Apple Silicon o Intel), Windows 10/11 x64 o Linux x64 (AppImage o .deb).
 
 ## Puesta en marcha
 
@@ -43,6 +43,10 @@ npm run dev
 ```
 
 `npm run dev` compila el proceso principal, levanta Vite en `http://localhost:5178` y abre Electron apuntando a ese servidor.
+
+MIDOO Books es una app de escritorio: el modo web (`npm run dev:web` abierto en el navegador) guarda en `localStorage`, no comparte libros con la app y no exporta PDF. Úsalo solo como servidor de Vite para Electron.
+
+Si arrancas `npm run dev:electron` sin Vite, la ventana carga el build estático (`build/`, la fecha va en el título) o, si no hay build, espera a `npm run dev:web` y se conecta sola. Tras cambiar algo en `electron/` hay que volver a ejecutar `npm run build:electron` (`npm run dev` lo hace).
 
 > **Al cambiar de sistema (Windows ↔ macOS)** ejecuta `npm ci`: `node_modules/` trae binarios nativos de la plataforma donde se instaló. Detalles y cómo llevar tus libros a otro equipo en [DEVELOPMENT.md](DEVELOPMENT.md).
 
@@ -56,8 +60,9 @@ npm run dev
 | `npm run build` | Build completo (SvelteKit + Electron) |
 | `npm run start:build` | Build y abre Electron cargando la UI por `app://midoo/`, como en producción |
 | `npm run pack` | App empaquetada sin instalador en `release/` |
-| `npm run dist` | Instalador NSIS para Windows |
+| `npm run dist` / `dist:win` | Instalador NSIS para Windows |
 | `npm run dist:mac` | `.dmg` para macOS (arm64 + x64, sin firmar); se ejecuta en una Mac |
+| `npm run dist:linux` | AppImage y `.deb` para Linux x64; se ejecuta en Linux (o en CI) |
 | `npm test` | Pruebas unitarias (Vitest) |
 | `npm run typecheck` | Comprobación de tipos con `tsc` |
 
