@@ -492,17 +492,17 @@ export class BrowserPreviewTextMeasurer implements LayoutTextMeasurementAdapter 
   }
 
   /** Alto (px) de un pie de imagen con el CSS compartido. */
-  measureCaption(text: string): number {
-    return this.memo(`c|${text}`, () => this.measureCaptionUncached(text));
+  measureCaption(text: string, css: string = imageCaptionCss()): number {
+    return this.memo(`c|${css}|${text}`, () => this.measureCaptionUncached(text, css));
   }
 
-  private measureCaptionUncached(text: string): number {
+  private measureCaptionUncached(text: string, css: string): number {
     this.host.innerHTML = '';
     const wrapper = document.createElement('div');
     wrapper.style.display = 'flow-root';
     const el = document.createElement('figcaption');
     el.textContent = text;
-    el.style.cssText = imageCaptionCss();
+    el.style.cssText = css;
     wrapper.appendChild(el);
     this.host.appendChild(wrapper);
     return Math.ceil(wrapper.getBoundingClientRect().height);

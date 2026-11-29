@@ -48,6 +48,10 @@ export interface PlacedBlock {
   codeRange?: { start: number; end: number };
   /** Cuerpo del código (pt) ya ajustado al ancho de la caja (code-content.ts). */
   codeFontPt?: number;
+  /** Caja partida entre páginas: partes [start, end) del cuerpo. */
+  calloutRange?: { start: number; end: number };
+  /** Tabla partida entre páginas: filas [start, end) (la cabecera se repite). */
+  tableRange?: { start: number; end: number };
   debugMeta?: {
     fragmented?: boolean;
     continuedFromPreviousPage?: boolean;

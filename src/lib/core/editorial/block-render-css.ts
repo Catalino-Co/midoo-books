@@ -93,17 +93,23 @@ export function textBlockCss(
     .join(';');
 }
 
-/** CSS del pie de imagen (medición y render). */
-export function imageCaptionCss(): string {
-  return [
+/**
+ * CSS del pie de imagen (medición y render).
+ *   centered: centrado y en cursiva (por defecto).
+ *   bar:      a la izquierda, con filete del color de acento (libros técnicos).
+ */
+export function imageCaptionCss(variant: 'centered' | 'bar' = 'centered', accent = '#C8642A'): string {
+  const base = [
     TEXT_BASE_CSS,
     `font-size:${IMAGE_CAPTION_FONT_PT}pt`,
     `line-height:${IMAGE_CAPTION_LINE_HEIGHT}`,
-    'text-align:center',
-    'font-style:italic',
     `margin-top:${IMAGE_CAPTION_GAP_PT}pt`,
     'color:rgba(0,0,0,0.6)',
-  ].join(';');
+  ];
+  return (variant === 'bar'
+    ? [...base, 'text-align:left', 'font-style:normal', 'padding-left:2mm', `border-left:2pt solid ${accent}`]
+    : [...base, 'text-align:center', 'font-style:italic']
+  ).join(';');
 }
 
 /** Etiqueta HTML semántica por tipo de bloque de texto. */

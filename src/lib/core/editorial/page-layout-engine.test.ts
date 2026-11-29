@@ -227,3 +227,39 @@ describe('bloque Código', () => {
     expect(fa5).toBeGreaterThanOrEqual(6.5);
   });
 });
+
+describe('Caja y Tabla', () => {
+  const s = settings();
+  const fake = {
+    measureTextBlock: ({ text }: { text: string }) => ({ totalUnits: 18 * Math.max(1, Math.ceil(text.length / 60)), lineCount: 1 }),
+    splitParagraph: () => null,
+    measureHtml: () => 30,
+    measureHtmlParts: (html: string, selector: string) => {
+      if (selector.includes('tr')) {
+        const n = (html.match(/<tr>/g) ?? []).length; // cabecera + filas
+        return { total: n * 20 + 16, parts: Array(n).fill(20) };
+      }
+      const n = (html.match(/class="cp"/g) ?? []).length;
+      const label = html.includes('co-label') ? [14] : [];
+      return { total: n * 40 + 14 + 30, parts: [...label, ...Array(n).fill(40)] };
+    },
+  };
+  it('una tabla larga se parte por filas y no pierde ninguna', () => {
+    const rows = Array.from({ length: 80 }, (_, i) => `| f${i} | v${i} |`).join('\n');
+    const b = block('s-1', 'TABLE', { contentText: `| a | b |\n|---|---|\n${rows}` });
+    const r = buildPaginatedLayout(snapshot([b], s), { engineMetrics: browserMetrics(s), textMeasurement: fake });
+    const ranges = r.pages.flatMap(p => p.placements.filter(pl => pl.block?.id === b.id).map(pl => pl.tableRange!));
+    expect(ranges.length).toBeGreaterThan(1);
+    for (let i = 1; i < ranges.length; i++) expect(ranges[i]!.start).toBe(ranges[i - 1]!.end);
+    expect(ranges[ranges.length - 1]!.end).toBe(80);
+    for (const p of r.pages) expect(p.placements.reduce((n, pl) => n + pl.estimatedUnits, 0)).toBeLessThanOrEqual(r.pageBodyHeightUnits);
+  });
+  it('una caja que no cabe al pie pasa entera a la página siguiente', () => {
+    const filler = block('s-1', 'PARAGRAPH', { contentText: 'x'.repeat(60 * 26) });
+    const c = block('s-1', 'CALLOUT', { contentText: 'Uno\n\nDos\n\nTres', contentJson: '{"kind":"nota"}' });
+    const r = buildPaginatedLayout(snapshot([filler, c], s), { engineMetrics: browserMetrics(s), textMeasurement: fake });
+    const pls = r.pages.flatMap(p => p.placements).filter(pl => pl.block?.id === c.id);
+    expect(pls.length).toBe(1);
+    expect(pls[0]!.calloutRange).toEqual({ start: 0, end: 3 });
+  });
+});

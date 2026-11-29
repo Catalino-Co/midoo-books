@@ -68,6 +68,7 @@ export function rowToLayoutSettings(row: Record<string, SqlValue>): LayoutSettin
     stylesJson:               row.styles_json != null ? String(row.styles_json) : null,
     pageBackgroundJson:       row.page_background_json != null ? String(row.page_background_json) : null,
     codeConfigJson:           row.code_config_json != null ? String(row.code_config_json) : null,
+    componentsConfigJson:     row.components_config_json != null ? String(row.components_config_json) : null,
     createdAt:                String(row.created_at ?? ''),
     updatedAt:                String(row.updated_at ?? ''),
   };

@@ -54,6 +54,11 @@ import { hasInlineMarkup, inlinePlainText, sliceInline } from './inline-markdown
 import { computeLayoutEngineMetrics, getEngineContentBoxMm } from './document-layout-metrics';
 import { fittedCodeFontPt, parseCodeConfig, parseCodeContent, type CodeConfig } from './code-content';
 import { codeBlockHtml, codeLineCount, codeLinesHtml, codeTextWidthMm, codeVariantMetrics } from './code-html';
+import { calloutStyleFor, parseComponentsConfig, type ComponentsConfig } from './components-config';
+import { calloutHtml, calloutPartGapPx, parseCalloutBody, parseCalloutContent } from './callout-html';
+import { parseTableContent, parseTableMarkdown, tableHtml } from './table-html';
+import { applyFigureNumbering } from './figure-numbering';
+import { imageCaptionCss } from './block-render-css';
 import type { LayoutEngineMetrics } from './page-layout-model';
 
 /** Referencia histórica del motor v1 (A5 por defecto); el render real usa `engineMetrics`. */
@@ -117,7 +122,8 @@ export interface LayoutTextMeasurementAdapter {
     minLinesAtPageTop: number;
   }): MeasuredParagraphSplit | null;
   /** Alto (unidades) de un pie de imagen con el CSS compartido. Opcional. */
-  measureCaption?(text: string): number;
+  /** Alto de un pie de imagen; `css` = imageCaptionCss(variante) (por defecto, centrado). */
+  measureCaption?(text: string, css?: string): number;
   /** Alto (unidades) de un bloque compuesto (composite-blocks.ts) dentro de flow-root. Opcional. */
   measureHtml?(html: string): number;
   /**
@@ -340,7 +346,8 @@ class Paginator {
     const caption = img.caption.trim();
     if (caption) {
       if (this.textMeasurement?.measureCaption) {
-        captionUnits = this.textMeasurement.measureCaption(caption);
+        const f = this.componentsConfig().figures;
+        captionUnits = this.textMeasurement.measureCaption(caption, imageCaptionCss(f.captionStyle, f.accent));
       } else {
         const charsPerLine = Math.max(12, Math.round(this.metrics.charsPerLine * 1.25));
         const lines = Math.max(1, Math.ceil(caption.length / charsPerLine));
@@ -522,6 +529,14 @@ class Paginator {
     }
     if (block.blockType === 'CODE') {
       const m = this.codeMetrics(block, section);
+      return m.heightOf(0, m.total);
+    }
+    if (block.blockType === 'CALLOUT') {
+      const m = this.calloutMetrics(block, section);
+      return m.heightOf(0, m.total);
+    }
+    if (block.blockType === 'TABLE') {
+      const m = this.tableMetrics(block, section);
       return m.heightOf(0, m.total);
     }
     const measured = this.measureTextBlockUnits(block, section, block.contentText, {
@@ -735,6 +750,14 @@ class Paginator {
 
     if (next.blockType === 'PARAGRAPH') {
       return estimateParagraphFragmentUnits(HEADING_KEEP_WITH_NEXT_LINES, false, this.bookStyles.PARAGRAPH, false);
+    }
+    if (next.blockType === 'CALLOUT') {
+      const m = this.calloutMetrics(next, section);
+      return Math.min(m.heightOf(0, m.total), this.metrics.pageBodyHeightUnits);
+    }
+    if (next.blockType === 'TABLE') {
+      const m = this.tableMetrics(next, section);
+      return m.heightOf(0, Math.min(m.total, m.total <= 6 ? m.total : 2));
     }
     if (next.blockType === 'CODE') {
       // Un título no se queda solo al pie: debe caber el código entero si es corto o
@@ -1304,6 +1327,167 @@ class Paginator {
     if (block.pageBreakAfter) this.forceNext = true;
   }
 
+  private componentsConfigCache: ComponentsConfig | null = null;
+  private componentsConfig(): ComponentsConfig {
+    return (this.componentsConfigCache ??= parseComponentsConfig(this.layoutSettings.componentsConfigJson));
+  }
+
+  /**
+   * Medidas de un bloque compuesto que se puede partir en «partes» (caja: párrafos,
+   * listas y código; tabla: filas). `html(a, b)` arma el trozo [a, b). Con DOM se mide
+   * el bloque entero una vez (measureHtmlParts) y se deduce el marco; sin DOM, se estima.
+   */
+  private partedMetrics(
+    total: number,
+    fullHtml: () => string,
+    selector: string,
+    opts: {
+      /** Alto que solo lleva el primer trozo (etiqueta de la caja) — índice en `parts`. */
+      leadingPart?: boolean;
+      /** Alto que lleva cada trozo además de sus partes (cabecera de la tabla) — índice en `parts`. */
+      repeatedPart?: boolean;
+      /** Alto que solo lleva el último trozo (pie de la tabla) — último índice en `parts`. */
+      trailingPart?: boolean;
+      gap: number;
+      marginTopPx: number;
+      marginBottomPx: number;
+      estimatePart: (i: number) => number;
+      estimateFrame: number;
+    },
+  ): { total: number; heightOf: (start: number, end: number) => number } {
+    let lead = 0, repeated = 0, trail = 0, frame = opts.estimateFrame;
+    let partUnits: number[] = Array.from({ length: total }, (_, i) => opts.estimatePart(i));
+    const measure = this.textMeasurement?.measureHtmlParts;
+    if (measure && total > 0) {
+      const r = measure.call(this.textMeasurement, fullHtml(), selector);
+      const parts = [...r.parts];
+      if (opts.repeatedPart) repeated = parts.shift() ?? 0;
+      if (opts.leadingPart) lead = parts.shift() ?? 0;
+      if (opts.trailingPart && parts.length > total) trail = parts.pop() ?? 0;
+      partUnits = parts.slice(0, total);
+      while (partUnits.length < total) partUnits.push(0);
+      const sum = partUnits.reduce((a, b) => a + b, 0);
+      frame = Math.max(0, r.total - sum - lead - repeated - trail - opts.gap * Math.max(0, total - 1)
+        - opts.marginTopPx - opts.marginBottomPx);
+    }
+    const heightOf = (start: number, end: number) => {
+      if (end <= start) return 0;
+      let h = frame + repeated + opts.gap * (end - start - 1);
+      for (let i = start; i < end; i++) h += partUnits[i] ?? 0;
+      if (start === 0) h += lead + opts.marginTopPx;
+      if (end >= total) h += trail + opts.marginBottomPx;
+      return Math.ceil(h);
+    };
+    return { total, heightOf };
+  }
+
+  private calloutMetrics(block: DocumentBlock, section: DocumentSection) {
+    const style = this.effectiveStyle(section, block) ?? this.bookStyles.CALLOUT;
+    const content = parseCalloutContent(block.contentJson);
+    const parts = parseCalloutBody(block.contentText);
+    const codeFontPt = this.codeFontPt(this.bookStyles.CODE);
+    const opts = {
+      config: this.componentsConfig(), style, bookStyles: this.bookStyles, codeConfig: this.codeConfig(),
+      codeFontPt, labelFontFamily: this.layoutSettings.headingFontFamily ?? null,
+    };
+    const chars = charsPerLineForStyle(this.metrics.charsPerLine, style, this.bookStyles.PARAGRAPH);
+    const hasLabel = !!(content.label || calloutStyleFor(opts.config, content.kind).label);
+    const m = this.partedMetrics(parts.length, () => calloutHtml(parts, content, { ...opts, start: 0, end: parts.length }), '.co-label, .cp', {
+      leadingPart: hasLabel,
+      gap: calloutPartGapPx(style),
+      marginTopPx: style.marginTop * (96 / 72),
+      marginBottomPx: style.marginBottom * (96 / 72),
+      estimatePart: i => {
+        const p = parts[i]!;
+        const text = p.type === 'p' ? p.text : p.type === 'list' ? p.items.map(it => it.text).join(' ') : p.code;
+        return estimateTextBlockUnits(inlinePlainText(text), { ...style, marginTop: 0, marginBottom: 0 }, Math.max(10, chars - 6));
+      },
+      estimateFrame: 6 * this.unitsPerMm() + 14,
+    });
+    return { ...m, codeFontPt };
+  }
+
+  private tableMetrics(block: DocumentBlock, section: DocumentSection) {
+    const style = this.effectiveStyle(section, block) ?? this.bookStyles.TABLE;
+    const content = parseTableContent(block.contentJson);
+    const t = parseTableMarkdown(block.contentText);
+    const opts = { config: this.componentsConfig(), style, content, labelFontFamily: this.layoutSettings.headingFontFamily ?? null };
+    const lineUnits = this.ptToUnits(style.fontSize * style.lineHeight);
+    return this.partedMetrics(t.rows.length, () => tableHtml(t, { ...opts, start: 0, end: t.rows.length }), 'tr, .tbl-cap', {
+      repeatedPart: true,
+      trailingPart: !!content.caption.trim(),
+      gap: 0,
+      marginTopPx: style.marginTop * (96 / 72),
+      marginBottomPx: style.marginBottom * (96 / 72),
+      estimatePart: i => lineUnits * Math.max(1, ...t.rows[i]!.map(c => Math.ceil(inlinePlainText(c).length / 30))) + 4 * this.unitsPerMm() * 0.7,
+      estimateFrame: lineUnits + 3 * this.unitsPerMm(),
+    });
+  }
+
+  /**
+   * Bloque compuesto partible (caja o tabla). No se parte si cabe en una página: pasa
+   * entero a la siguiente. Si es más alto que una página, se parte entre partes con al
+   * menos `minPerFragment` en cada trozo.
+   */
+  private placePartedFlow(
+    block: DocumentBlock,
+    section: DocumentSection,
+    m: { total: number; heightOf: (start: number, end: number) => number },
+    rangeKey: 'calloutRange' | 'tableRange',
+    minPerFragment: number,
+    extra: Partial<PlacedBlock> = {},
+    splitAlways = false,
+  ): void {
+    const { total, heightOf } = m;
+    const place = (start: number, end: number, fragmentIndex: number) => {
+      const h = heightOf(start, end);
+      this.placePlacement(section, {
+        block,
+        estimatedUnits: h,
+        [rangeKey]: { start, end },
+        ...extra,
+        debugMeta: {
+          fragmented: start > 0 || end < total,
+          continuedFromPreviousPage: start > 0,
+          continuesOnNextPage: end < total,
+          fragmentIndex,
+          wasSplit: start > 0 || end < total,
+          nonFragmentable: false,
+        },
+      }, h);
+    };
+    const whole = heightOf(0, total);
+    if (total === 0 || whole <= this.availableForPlacement()) {
+      place(0, total, 0);
+      if (block.pageBreakAfter) this.forceNext = true;
+      return;
+    }
+    if ((!splitAlways || block.keepTogether) && whole <= this.metrics.pageBodyHeightUnits) {
+      if (this.used > 0) this.startNewContentPage(`${block.blockType} entero en la página siguiente`);
+      place(0, total, 0);
+      if (block.pageBreakAfter) this.forceNext = true;
+      return;
+    }
+    let start = 0;
+    let fragmentIndex = 0;
+    while (start < total) {
+      const avail = this.availableForPlacement();
+      if (heightOf(start, total) <= avail) { place(start, total, fragmentIndex); break; }
+      let end = start;
+      while (end < total && heightOf(start, end + 1) <= avail) end++;
+      if (total - end < minPerFragment && end > start) end = Math.max(start, total - minPerFragment);
+      if (end - start < minPerFragment && total - start > minPerFragment) end = start;
+      if (end === start) {
+        if (this.used > 0) { this.startNewContentPage(`Continuación de ${block.blockType}`); continue; }
+        end = Math.min(total, start + 1);
+      }
+      place(start, end, fragmentIndex++);
+      start = end;
+      if (start < total) this.startNewContentPage(`Continuación de ${block.blockType}`);
+    }
+    if (block.pageBreakAfter) this.forceNext = true;
+  }
+
   /** Lista en el flujo: se parte entre páginas por elementos (nunca dentro de uno). */
   private placeListFlow(block: DocumentBlock, section: DocumentSection): void {
     const { items, heightOf } = this.listMetrics(block, section);
@@ -1446,6 +1630,21 @@ class Paginator {
 
     if (block.blockType === 'CODE' && !anchored) {
       this.placeCodeFlow(block, section);
+      return;
+    }
+
+    if (block.blockType === 'CALLOUT' && !anchored) {
+      const m = this.calloutMetrics(block, section);
+      this.placePartedFlow(block, section, m, 'calloutRange', 1, { codeFontPt: m.codeFontPt });
+      return;
+    }
+
+    if (block.blockType === 'TABLE' && !anchored) {
+      // Las tablas largas se parten aunque quepan en una página vacía: es lo normal en un
+      // libro técnico (la cabecera se repite). Las que caben en lo que queda, van enteras.
+      const m = this.tableMetrics(block, section);
+      const keepWhole = m.total <= 6;
+      this.placePartedFlow(block, section, m, 'tableRange', 2, {}, !keepWhole);
       return;
     }
 
@@ -1607,7 +1806,11 @@ export function buildPaginatedLayout(
   // «Día {n}» → Día 1, Día 2… antes de medir (medición y render ven el mismo texto).
   snapshot = {
     ...snapshot,
-    blocksBySectionId: applyBadgeNumbering(snapshot.sections, snapshot.blocksBySectionId),
+    blocksBySectionId: applyFigureNumbering(
+      snapshot.sections,
+      applyBadgeNumbering(snapshot.sections, snapshot.blocksBySectionId),
+      parseComponentsConfig(snapshot.layoutSettings.componentsConfigJson),
+    ),
   };
   if (snapshot.layoutSettings.hyphenate) {
     // Copia con guiones blandos en el texto corrido: medición y render parten igual.

@@ -29,6 +29,10 @@ import { parseInline, renderInlineHtml, safeHref } from '$lib/core/editorial/inl
 import { listMarkerText, listToNestedHtml, parseListMarkdown } from '$lib/core/editorial/list-model';
 import { parseCodeConfig, parseCodeContent, type CodeConfig } from '$lib/core/editorial/code-content';
 import { codeLinesHtml } from '$lib/core/editorial/code-html';
+import { calloutStyleFor, parseComponentsConfig, type ComponentsConfig } from '$lib/core/editorial/components-config';
+import { parseCalloutBody, parseCalloutContent, type CalloutPart } from '$lib/core/editorial/callout-html';
+import { parseTableContent, parseTableMarkdown } from '$lib/core/editorial/table-html';
+import { applyFigureNumbering } from '$lib/core/editorial/figure-numbering';
 
 // ─── Tipo agregado ────────────────────────────────────────────────────────────
 
@@ -61,7 +65,8 @@ export async function buildBookExportData(bookId: string): Promise<BookExportDat
   );
 
   // «Día {n}» → Día 1, Día 2… igual que en la vista previa.
-  return { book, layout, sections, blocksBySectionId: applyBadgeNumbering(sections, blocksBySectionId), assets };
+  const numbered = applyFigureNumbering(sections, applyBadgeNumbering(sections, blocksBySectionId), parseComponentsConfig(layout.componentsConfigJson));
+  return { book, layout, sections, blocksBySectionId: numbered, assets };
 }
 
 // ─── CRUD de jobs ─────────────────────────────────────────────────────────────
@@ -151,6 +156,7 @@ function blocksToXhtml(
   /** assetId → filename (e.g. "abc123.jpg") usado en ../images/ */
   assetFilenames: Map<string, string>,
   codeConfig: CodeConfig,
+  components: ComponentsConfig,
 ): string {
   const lines: string[] = [];
   lines.push('<?xml version="1.0" encoding="UTF-8"?>');
@@ -173,6 +179,28 @@ function blocksToXhtml(
       case 'HEADING_4': lines.push(`  <h4>${rich}</h4>`); break;
       case 'PARAGRAPH': lines.push(`  <p>${rich}</p>`); break;
       case 'LIST': lines.push(`  ${listToNestedHtml(parseListMarkdown(b.contentText ?? ''), inlineXhtml)}`); break;
+      case 'CALLOUT': {
+        const c = parseCalloutContent(b.contentJson);
+        const k = calloutStyleFor(components, c.kind);
+        const border = k.style === 'top' ? `border-top: 3px solid ${k.border}` : `border-left: 3px solid ${k.border}`;
+        const color = k.text ? `color: ${k.text}; ` : '';
+        lines.push(`  <aside class="callout callout-${c.kind}" style="background: ${k.background}; ${border}; ${color}">`);
+        lines.push(`    <p class="callout-label" style="color: ${k.labelColor}">${inlineXhtml(c.label || k.label)}</p>`);
+        for (const part of parseCalloutBody(b.contentText ?? '')) lines.push(`    ${calloutPartXhtml(part, codeConfig)}`);
+        lines.push('  </aside>');
+        break;
+      }
+      case 'TABLE': {
+        const t = parseTableMarkdown(b.contentText ?? '');
+        const tc = parseTableContent(b.contentJson);
+        const al = (i: number) => (t.align[i] && t.align[i] !== 'left' ? ` style="text-align: ${t.align[i]}"` : '');
+        lines.push('  <table class="tbl">');
+        lines.push(`    <thead><tr>${t.header.map((h, i) => `<th${al(i)}>${inlineXhtml(h)}</th>`).join('')}</tr></thead>`);
+        lines.push(`    <tbody>${t.rows.map(r => `<tr>${t.header.map((_, i) => `<td${al(i)}>${inlineXhtml(r[i] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody>`);
+        lines.push('  </table>');
+        if (tc.caption.trim()) lines.push(`  <p class="tbl-cap">${inlineXhtml(tc.caption.trim())}</p>`);
+        break;
+      }
       case 'CODE': {
         // Mismo resaltado que el PDF (colores en línea); la caja la da main.css.
         const c = parseCodeContent(b.contentJson);
@@ -244,6 +272,14 @@ function blocksToXhtml(
   return lines.join('\n');
 }
 
+/** Una parte del cuerpo de una caja → XHTML. */
+function calloutPartXhtml(part: CalloutPart, codeConfig: CodeConfig): string {
+  if (part.type === 'p') return `<p>${inlineXhtml(part.text)}</p>`;
+  if (part.type === 'list') return listToNestedHtml(part.items, inlineXhtml);
+  const theme = part.content.variant === 'output' ? 'output' : codeConfig.theme;
+  return `<pre class="code code-${theme} code-${part.content.variant}"><code>${codeLinesHtml(part.code, part.content, codeConfig).join('\n')}</code></pre>`;
+}
+
 /** Markdown en línea → XHTML válido para EPUB. */
 function inlineXhtml(md: string): string {
   return renderInlineHtml(md, { bare: true });
@@ -295,6 +331,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
 
   const roleStyles = resolveBookStyles(data.layout);
   const codeConfig = parseCodeConfig(data.layout.codeConfigJson);
+  const components = parseComponentsConfig(data.layout.componentsConfigJson);
   const codeFont = roleStyles.CODE.fontFamily || "'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace";
   const familyRule = (selector: string, family: string | null) =>
     family ? `${selector} { font-family: ${family}; }` : '';
@@ -334,6 +371,14 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
     'pre.code-output { background: #F5F7F9; color: #23313D; border: 1px solid #DCE3EA; font-size: 0.74em; }',
     'pre.code-error { border-left-color: #C0392B; }',
     'pre.code-norun { border-left-style: dashed; }',
+    'aside.callout { margin: 0.9em 0 1.1em; padding: 0.6em 0.8em 0.4em 0.9em; border-radius: 0 3px 3px 0; font-size: 0.94em; }',
+    'aside.callout p { margin: 0 0 0.5em; text-indent: 0; }',
+    '.callout-label { font-size: 0.72em; font-weight: bold; letter-spacing: 0.14em; text-transform: uppercase; margin-bottom: 0.4em; }',
+    'table.tbl { width: 100%; border-collapse: collapse; margin: 0.8em 0 1em; font-size: 0.86em; }',
+    `table.tbl th { background: ${components.table.headerBackground}; color: ${components.table.headerColor}; text-align: left; padding: 0.3em 0.45em; }`,
+    `table.tbl td { padding: 0.3em 0.45em; border-bottom: 1px solid ${components.table.rule}; vertical-align: top; }`,
+    components.table.stripe ? `table.tbl tbody tr:nth-child(even) td { background: ${components.table.stripe}; }` : '',
+    '.tbl-cap { font-size: 0.85em; opacity: 0.75; margin-top: -0.6em; }',
     'ul, ol { margin: 0.4em 0 0.9em; padding-left: 1.4em; }',
     'li { margin: 0.15em 0; }',
     'ul.task-list { list-style: none; padding-left: 0.4em; }',
@@ -367,7 +412,7 @@ async function buildEpubZip(data: BookExportData, bookId: string): Promise<Uint8
   for (let i = 0; i < data.sections.length; i++) {
     const s = data.sections[i];
     const blocks = data.blocksBySectionId[s.id] ?? [];
-    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames, codeConfig);
+    const xhtml = blocksToXhtml(s, blocks, i, assetFilenames, codeConfig, components);
     zip.file(`OEBPS/content/section-${String(i).padStart(3, '0')}.xhtml`, xhtml);
     if (s.includeInToc !== false) tocSections.push(s);
   }
@@ -486,7 +531,9 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   const {
     Document, Packer, Paragraph, TextRun, ImageRun, HeadingLevel,
     AlignmentType, BorderStyle, PageOrientation, ExternalHyperlink, ShadingType,
+    Table, TableRow, TableCell, WidthType,
   } = await import('docx');
+  const docxComponents = parseComponentsConfig(data.layout.componentsConfigJson);
 
   /** Markdown en línea → runs de Word (negrita, cursiva, código, enlaces). */
   const inlineRuns = (md: string, base: { italics?: boolean; bold?: boolean } = {}) =>
@@ -509,7 +556,7 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
   // 1 mm = 56.69 twips; docx uses twips
   const toTwips = (mm: number) => Math.round(mm * 56.69);
 
-  const children: InstanceType<typeof Paragraph>[] = [];
+  const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [];
 
   for (const section of data.sections) {
     for (const block of data.blocksBySectionId[section.id] ?? []) {
@@ -531,6 +578,53 @@ async function buildDocxBuffer(data: BookExportData): Promise<Uint8Array> {
         case 'PARAGRAPH':
           children.push(new Paragraph({ children: inlineRuns(text) }));
           break;
+        case 'CALLOUT': {
+          // Párrafos sombreados con filete a la izquierda; la etiqueta, en negrita y color.
+          const c = parseCalloutContent(block.contentJson);
+          const k = calloutStyleFor(docxComponents, c.kind);
+          const fill = k.background.replace('#', '');
+          const box = {
+            shading: { type: ShadingType.CLEAR, color: 'auto', fill },
+            border: { left: { style: BorderStyle.SINGLE, size: 18, space: 6, color: k.border.replace('#', '') } },
+            indent: { left: toTwips(2), right: toTwips(2) },
+          };
+          children.push(new Paragraph({ ...box, spacing: { before: 160, after: 40 },
+            children: [new TextRun({ text: c.label || k.label, bold: true, size: 14, color: k.labelColor.replace('#', '') })] }));
+          for (const part of parseCalloutBody(text)) {
+            if (part.type === 'p') children.push(new Paragraph({ ...box, spacing: { after: 60 }, children: inlineRuns(part.text) }));
+            else if (part.type === 'list') for (const it of part.items) {
+              children.push(new Paragraph({ ...box, spacing: { after: 30 }, children: [new TextRun(`${listMarkerText(it)}\t`), ...inlineRuns(it.text)] }));
+            }
+            else for (const ln of part.code.split('\n')) {
+              children.push(new Paragraph({ ...box, spacing: { after: 0 }, children: [new TextRun({ text: ln || ' ', font: 'Consolas', size: 15 })] }));
+            }
+          }
+          children.push(new Paragraph({ children: [], spacing: { after: 120 } }));
+          break;
+        }
+        case 'TABLE': {
+          const t = parseTableMarkdown(text);
+          const tc = parseTableContent(block.contentJson);
+          const head = docxComponents.table;
+          const mkCell = (md: string, header: boolean, i: number) => new TableCell({
+            children: [new Paragraph({
+              alignment: t.align[i] === 'center' ? AlignmentType.CENTER : t.align[i] === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT,
+              children: header
+                ? parseInline(md).map(seg => new TextRun({ text: seg.text, bold: true, color: head.headerColor.replace('#', ''), size: 17 }))
+                : inlineRuns(md),
+            })],
+            shading: header ? { type: ShadingType.CLEAR, color: 'auto', fill: head.headerBackground.replace('#', '') } : undefined,
+          });
+          children.push(new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+              new TableRow({ tableHeader: true, children: t.header.map((h, i) => mkCell(h, true, i)) }),
+              ...t.rows.map(r => new TableRow({ children: t.header.map((_, i) => mkCell(r[i] ?? '', false, i)) })),
+            ],
+          }));
+          if (tc.caption.trim()) children.push(new Paragraph({ children: inlineRuns(tc.caption.trim(), { italics: true }), spacing: { after: 160 } }));
+          break;
+        }
         case 'CODE': {
           // Un párrafo por renglón, monoespaciado y sombreado (Word no tiene resaltado).
           const c = parseCodeContent(block.contentJson);

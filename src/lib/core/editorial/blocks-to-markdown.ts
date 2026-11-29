@@ -16,6 +16,8 @@
  */
 
 import { fenceInfoForCode, parseCodeContent } from './code-content';
+import { parseCalloutContent } from './callout-html';
+import { parseTableContent } from './table-html';
 import type { DocumentBlock } from '$lib/core/domain/block';
 import { parseVerseContent } from './composite-blocks';
 import type { DocumentSection } from '$lib/core/domain/section';
@@ -53,6 +55,11 @@ export function blockToMarkdown(block: DocumentBlock): string {
     case 'HEADING_3':         return `### ${text}`;
     case 'HEADING_4':         return `#### ${text}`;
     case 'PARAGRAPH':         return text;
+    case 'CALLOUT':           return `::: ${parseCalloutContent(block.contentJson).kind}\n${text}\n:::`;
+    case 'TABLE': {
+      const caption = parseTableContent(block.contentJson).caption.trim();
+      return caption ? `${text}\n\nTable: ${caption}` : text;
+    }
     case 'CODE': {
       // Sin trim: la sangría del código importa. La valla crece si el código trae ```.
       const code = (block.contentText ?? '').replace(/\n+$/, '');

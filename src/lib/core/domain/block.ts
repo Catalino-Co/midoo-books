@@ -25,6 +25,8 @@ export const BLOCK_TYPE_VALUES = [
   'PARAGRAPH',
   'LIST',
   'CODE',
+  'CALLOUT',
+  'TABLE',
   'QUOTE',
   'IMAGE',
   'SEPARATOR',

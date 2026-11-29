@@ -10,6 +10,9 @@ import { marked, type Tokens } from 'marked';
 import type { BlockType } from '$lib/core/domain/block';
 import { serializeListMarkdown, type ListItem } from './list-model';
 import { codeContentFromFenceInfo, serializeCodeContent } from './code-content';
+import { serializeTableMarkdown } from './table-html';
+import { serializeCalloutContent } from './callout-html';
+import { normalizeCalloutKind } from './components-config';
 
 /** Borrador listo para CreateBlockInput (sin sectionId). */
 export interface MarkdownBlockDraft {
@@ -63,19 +66,6 @@ export function buildMarkdownImportPreview(drafts: MarkdownBlockDraft[]): Markdo
   }));
   return { blockCount: drafts.length, byType, samples };
 }
-
-/** Etiquetas visibles de las cajas `::: tipo` (hasta que exista el bloque Caja, fase 3). */
-const CALLOUT_LABELS: Record<string, string> = {
-  nota: 'NOTA',
-  importante: 'IMPORTANTE',
-  cuidado: 'CUIDADO',
-  desdecero: 'SI EMPIEZAS DESDE CERO',
-  regla: 'REGLA',
-  produccion: 'EN LA PLANTA',
-  ia: 'IA: ÚSALA CON CRITERIO',
-  resumen: 'EN RESUMEN',
-  proposito: 'EN ESTE CAPÍTULO',
-};
 
 /** Quita atributos de pandoc al final de un título: «Título {.unnumbered #id}». */
 export function stripPandocAttributes(text: string): string {
@@ -156,11 +146,16 @@ function tokensToDrafts(tokens: MdToken[], out: MarkdownBlockDraft[]): void {
         break;
       }
       case 'table': {
-        // Hasta que exista el bloque Tabla (fase 3): una línea por fila.
+        // Bloque Tabla: se guarda la tabla en Markdown normalizado (table-html.ts).
         const tb = t as Tokens.Table;
-        const row = (cells: Tokens.TableCell[]) => cells.map(c => c.text.trim()).join('  |  ');
-        out.push({ blockType: 'PARAGRAPH', contentText: row(tb.header) });
-        for (const r of tb.rows) out.push({ blockType: 'PARAGRAPH', contentText: row(r) });
+        out.push({
+          blockType: 'TABLE',
+          contentText: serializeTableMarkdown({
+            header: tb.header.map(c => c.text.trim()),
+            align: tb.align.map(a => (a === 'center' || a === 'right' ? a : 'left')),
+            rows: tb.rows.map(r => r.map(c => c.text.trim())),
+          }),
+        });
         break;
       }
       case 'hr':
@@ -221,8 +216,8 @@ function splitFencedDivs(source: string): { kind: string | null; body: string }[
  *   - Listas (viñetas, numeradas, casillas, anidadas) → bloque Lista.
  *   - > cita → Cita · --- → Separador · [[PAGE_BREAK]] / <!-- pagebreak --> → Salto.
  *   - ```código``` → Código (lenguaje y variante: ```sql, ```{.sql .norun}, ```{.sql .error}, ```text = salida).
- *   - Tablas → una línea por fila (hasta la fase 3).
- *   - ::: tipo … ::: → etiqueta («NOTA», «CUIDADO»…) + su contenido; ::: nivel → Etiqueta en píldora.
+ *   - Tablas → bloque Tabla.
+ *   - ::: tipo … ::: → bloque Caja de ese tipo; ::: nivel → Etiqueta en píldora.
  * No crea secciones: todo el contenido pertenece a la sección actual.
  */
 export function parseMarkdownToBlockDrafts(source: string): MarkdownBlockDraft[] {
@@ -238,8 +233,12 @@ export function parseMarkdownToBlockDrafts(source: string): MarkdownBlockDraft[]
       if (text) out.push({ blockType: 'BADGE', contentText: text, contentJson: JSON.stringify({ shape: 'pill' }) });
       continue;
     }
-    out.push({ blockType: 'HEADING_4', contentText: CALLOUT_LABELS[chunk.kind] ?? chunk.kind.toUpperCase() });
-    out.push(...drafts);
+    // Caja: el cuerpo se guarda en Markdown tal cual (callout-html.ts lo interpreta).
+    out.push({
+      blockType: 'CALLOUT',
+      contentText: chunk.body.trim(),
+      contentJson: serializeCalloutContent({ kind: normalizeCalloutKind(chunk.kind), label: '' }),
+    });
   }
   return out;
 }

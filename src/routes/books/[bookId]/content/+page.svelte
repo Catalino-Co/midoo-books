@@ -12,6 +12,9 @@
   import { listEnter, listIndent, listRemoveCurrentLine } from '$lib/core/editorial/list-model';
   import { CODE_VARIANTS, codeVariantLabel, parseCodeContent, serializeCodeContent, type CodeVariant } from '$lib/core/editorial/code-content';
   import { CODE_LANGUAGE_OPTIONS } from '$lib/core/editorial/code-html';
+  import { parseComponentsConfig } from '$lib/core/editorial/components-config';
+  import { parseCalloutContent, serializeCalloutContent } from '$lib/core/editorial/callout-html';
+  import { parseTableContent, parseTableMarkdown, serializeTableContent, serializeTableMarkdown } from '$lib/core/editorial/table-html';
   import { onMount }   from 'svelte';
   import { page }      from '$app/stores';
   import { goto }      from '$app/navigation';
@@ -283,6 +286,8 @@
       case 'PARAGRAPH':       return '¶';
       case 'LIST':            return '☰';
       case 'CODE':            return '</>';
+      case 'CALLOUT':         return '▤';
+      case 'TABLE':           return '▦';
       case 'QUOTE':           return '"';
       case 'CENTERED_PHRASE': return '⊙';
       case 'SEPARATOR':       return '—';
@@ -303,7 +308,11 @@
     if (!bookLayoutSettings || !selectedSection) return '';
     const info = resolveEffectiveBookStyleInfoForBlock(bookLayoutSettings, selectedSection, block);
     if (!info) return '';
-    return buildBookStyleCss(info.finalStyle, { includeMargins: false, includeMaxWidth: false });
+    const css = buildBookStyleCss(info.finalStyle, { includeMargins: false, includeMaxWidth: false });
+    // Las tablas se escriben en Markdown: letra monoespaciada para alinear las columnas.
+    return block.blockType === 'TABLE'
+      ? `${css};font-family:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;font-size:12px;white-space:pre`
+      : css;
   }
 
   /** Texto placeholder según tipo de bloque */
@@ -316,6 +325,8 @@
       case 'HEADING_4': return 'Epígrafe o etiqueta';
       case 'QUOTE':     return 'Cita o texto destacado…';
       case 'CODE':      return 'SELECT … (Enter = nueva línea · Ctrl/⌘+Enter = párrafo debajo)';
+      case 'CALLOUT':   return 'Texto de la caja (línea en blanco = otro párrafo; - para listas · Ctrl/⌘+Enter = salir)';
+      case 'TABLE':     return '| Columna | Columna |\n| --- | --- |\n| dato | dato |';
       case 'LIST':      return '- Primer elemento   (1. numerada · - [ ] casilla · 2 espacios = subnivel)';
       case 'CENTERED_PHRASE': return 'Frase centrada, dedicatoria…';
       case 'BADGE':     return 'Día {n}';
@@ -362,6 +373,11 @@
     // Código: Enter = nueva línea con la misma sangría; Tab / Mayús+Tab = 4 espacios;
     // Ctrl/⌘+Enter = párrafo nuevo debajo (comportamiento normal de Enter).
     const currentBlock = blocks.find(b => b.id === blockId);
+    // Caja y tabla: Enter = salto de línea dentro del bloque; Ctrl/⌘+Enter = párrafo debajo.
+    if (currentBlock && (currentBlock.blockType === 'CALLOUT' || currentBlock.blockType === 'TABLE')) {
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) return; // salto de línea normal del textarea
+      if (e.key === 'Backspace' && el.selectionStart === 0 && el.selectionEnd === 0 && el.value !== '') return;
+    }
     if (currentBlock?.blockType === 'CODE') {
       const setValue = (value: string, caret: number) => {
         el.value = value;
@@ -530,6 +546,8 @@
     { type: 'PARAGRAPH',       label: '¶',   hint: 'Párrafo' },
     { type: 'LIST',            label: '☰',   hint: 'Lista' },
     { type: 'CODE',            label: '</>', hint: 'Código' },
+    { type: 'CALLOUT',         label: '▤',   hint: 'Caja' },
+    { type: 'TABLE',           label: '▦',   hint: 'Tabla' },
     { type: 'HEADING_1',       label: 'H1',  hint: 'Título principal' },
     { type: 'HEADING_2',       label: 'H2',  hint: 'Subtítulo' },
     { type: 'HEADING_3',       label: 'H3',  hint: 'Subtítulo 3' },
@@ -544,6 +562,31 @@
 
   /** ID del bloque cuyo gutter picker está abierto */
   let gutterPickerBlockId = $state<string | null>(null);
+
+  /** Guarda el contentJson de un bloque (caja, tabla) sin pasar por el inspector. */
+  async function setBlockJson(blockId: string, json: string) {
+    try {
+      await updateBlock(blockId, { contentJson: json });
+      blocks = blocks.map(b => b.id === blockId ? { ...b, contentJson: json } : b);
+    } catch (err) {
+      globalError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /** Reescribe el texto de una tabla normalizado («| a | b |» con la fila de alineación). */
+  async function tidyTable(blockId: string) {
+    const b = blocks.find(x => x.id === blockId);
+    if (!b) return;
+    const text = serializeTableMarkdown(parseTableMarkdown(b.contentText));
+    try {
+      await updateBlock(blockId, { contentText: text });
+      blocks = blocks.map(x => x.id === blockId ? { ...x, contentText: text } : x);
+      const el = document.getElementById(`wbt-${blockId}`) as HTMLTextAreaElement | null;
+      if (el) el.value = text;
+    } catch (err) {
+      globalError = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   /** Lenguaje y tipo (código, sintaxis, error, salida) de un bloque Código. */
   async function setCodeMeta(blockId: string, meta: { language: string; variant: CodeVariant }) {
@@ -593,6 +636,8 @@
     'PARAGRAPH',
     'LIST',
     'CODE',
+    'CALLOUT',
+    'TABLE',
     'HEADING_1',
     'HEADING_2',
     'QUOTE',
@@ -607,6 +652,8 @@
 
   const SLASH_ALIASES: Partial<Record<BlockType, string[]>> = {
     PARAGRAPH:       ['p', 'parrafo', 'paragraph', 'texto'],
+    CALLOUT:         ['caja', 'nota', 'cuidado', 'importante', 'regla', 'callout', 'aviso', 'resumen'],
+    TABLE:           ['tabla', 'table', 'cuadro'],
     CODE:            ['codigo', 'código', 'code', 'sql', 'pre', 'salida', 'terminal'],
     LIST:            ['lista', 'list', 'vinetas', 'viñetas', 'numerada', 'checklist', 'casillas', 'ul', 'ol'],
     HEADING_1:       ['h1', 'titulo', 'title'],
@@ -732,6 +779,10 @@
   let insp_bBadgeStroke    = $state(DEFAULT_BADGE_CONTENT.stroke);
   let insp_bVerseRef       = $state('');
   let insp_bCodeLanguage   = $state('');
+  let insp_bCalloutKind    = $state('nota');
+  let insp_bCalloutLabel   = $state('');
+  let insp_bTableCaption   = $state('');
+  let insp_bTableCompact   = $state<'auto' | 'yes' | 'no'>('auto');
   let insp_bCodeVariant    = $state<CodeVariant>('code');
   let insp_bVerseFrame     = $state<VerseFrame>('ornament');
   let insp_bAnchorBottom   = $state(false);
@@ -1063,6 +1114,12 @@
     const codeContent = parseCodeContent(block.blockType === 'CODE' ? block.contentJson : null);
     insp_bCodeLanguage = codeContent.language;
     insp_bCodeVariant  = codeContent.variant;
+    const calloutContent = parseCalloutContent(block.blockType === 'CALLOUT' ? block.contentJson : null);
+    insp_bCalloutKind  = calloutContent.kind;
+    insp_bCalloutLabel = calloutContent.label;
+    const tableContent = parseTableContent(block.blockType === 'TABLE' ? block.contentJson : null);
+    insp_bTableCaption = tableContent.caption;
+    insp_bTableCompact = tableContent.compact;
     insp_bAnchorBottom = parseBlockAnchor(block.metadataJson) === 'bottom';
     if (block.blockType === 'CHAPTER_OPENING') {
       const co = parseChapterOpeningContent(block.contentJson);
@@ -1224,10 +1281,14 @@
         contentJsonPayload = serializeVerseContent({ reference: insp_bVerseRef, frame: insp_bVerseFrame });
       } else if (insp_bType === 'CODE') {
         contentJsonPayload = serializeCodeContent({ language: insp_bCodeLanguage, variant: insp_bCodeVariant });
+      } else if (insp_bType === 'CALLOUT') {
+        contentJsonPayload = serializeCalloutContent({ kind: insp_bCalloutKind, label: insp_bCalloutLabel });
+      } else if (insp_bType === 'TABLE') {
+        contentJsonPayload = serializeTableContent({ caption: insp_bTableCaption, compact: insp_bTableCompact });
       } else if (
         // El bloque cambió desde un tipo con content_json estructurado a uno sin él
         // (aquí insp_bType ya no es ninguno de esos tipos): limpiar el JSON.
-        prev && (['IMAGE', 'CHAPTER_OPENING', 'TITLE_PAGE', 'SEPARATOR', 'BADGE', 'VERSE', 'CODE'] as string[]).includes(prev.blockType)
+        prev && (['IMAGE', 'CHAPTER_OPENING', 'TITLE_PAGE', 'SEPARATOR', 'BADGE', 'VERSE', 'CODE', 'CALLOUT', 'TABLE'] as string[]).includes(prev.blockType)
       ) {
         contentJsonPayload = null;
       }
@@ -2335,6 +2396,27 @@
                       onblur={() => flushWriteBlockSave(block.id)}
                       onfocus={() => { selectedBlockId = block.id; showWriteInspector = false; }}
                     >{block.contentText}</textarea>
+                    {#if block.blockType === 'CALLOUT'}
+                      {@const co = parseCalloutContent(block.contentJson)}
+                      {@const comp = parseComponentsConfig(bookLayoutSettings?.componentsConfigJson)}
+                      <div class="write-code-meta">
+                        <select class="write-code-meta__sel" aria-label="Tipo de caja" value={co.kind}
+                          onchange={(e) => setBlockJson(block.id, serializeCalloutContent({ ...co, kind: (e.currentTarget as HTMLSelectElement).value }))}>
+                          {#each comp.calloutOrder as k}
+                            <option value={k}>{comp.callouts[k]?.label ?? k}</option>
+                          {/each}
+                          {#if !comp.callouts[co.kind]}<option value={co.kind}>{co.kind.toUpperCase()}</option>{/if}
+                        </select>
+                      </div>
+                    {:else if block.blockType === 'TABLE'}
+                      {@const tc = parseTableContent(block.contentJson)}
+                      <div class="write-code-meta">
+                        <input class="write-code-meta__sel" style="flex:1" placeholder="Pie de la tabla (opcional)" value={tc.caption}
+                          onchange={(e) => setBlockJson(block.id, serializeTableContent({ ...tc, caption: (e.currentTarget as HTMLInputElement).value }))} />
+                        <button type="button" class="write-code-meta__sel" title="Alinear las columnas del texto de la tabla"
+                          onclick={() => tidyTable(block.id)}>Ordenar</button>
+                      </div>
+                    {/if}
                     {#if block.blockType === 'CODE'}
                       {@const cc = parseCodeContent(block.contentJson)}
                       <div class="write-code-meta">
@@ -3272,6 +3354,44 @@
               </div>
             {/if}
             <span class="insp-hint">Escribe <code>{'{n}'}</code> en el texto para numerar solas las etiquetas del libro: «Día {'{n}'}» → Día 1, Día 2, Día 3…</span>
+          {/if}
+
+          {#if insp_bType === 'CALLOUT'}
+            {@const comp = parseComponentsConfig(bookLayoutSettings?.componentsConfigJson)}
+            <div class="insp-field">
+              <label class="insp-label" for="ib-callout-kind">Tipo de caja</label>
+              <select id="ib-callout-kind" class="insp-select" bind:value={insp_bCalloutKind}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                {#each comp.calloutOrder as k}
+                  <option value={k}>{comp.callouts[k]?.label ?? k}</option>
+                {/each}
+                {#if !comp.callouts[insp_bCalloutKind]}<option value={insp_bCalloutKind}>{insp_bCalloutKind.toUpperCase()}</option>{/if}
+              </select>
+            </div>
+            <div class="insp-field">
+              <label class="insp-label" for="ib-callout-label">Etiqueta propia (opcional)</label>
+              <input id="ib-callout-label" class="insp-input" type="text" bind:value={insp_bCalloutLabel}
+                oninput={markInspectorDirty} onblur={onInspectorBlur} placeholder="Vacío = la del tipo" />
+              <span class="insp-hint">Colores y etiquetas de cada tipo: Maqueta → Cajas, tablas y figuras. El texto admite párrafos (línea en blanco), listas y bloques ``` de código.</span>
+            </div>
+          {/if}
+
+          {#if insp_bType === 'TABLE'}
+            <div class="insp-field">
+              <label class="insp-label" for="ib-table-cap">Pie de la tabla</label>
+              <input id="ib-table-cap" class="insp-input" type="text" bind:value={insp_bTableCaption}
+                oninput={markInspectorDirty} onblur={onInspectorBlur} placeholder="Opcional" />
+            </div>
+            <div class="insp-field">
+              <label class="insp-label" for="ib-table-compact">Letra compacta</label>
+              <select id="ib-table-compact" class="insp-select" bind:value={insp_bTableCompact}
+                onchange={() => { markInspectorDirty(); onInspectorBlur(); }}>
+                <option value="auto">Automática (4 columnas o más)</option>
+                <option value="yes">Siempre</option>
+                <option value="no">Nunca</option>
+              </select>
+              <span class="insp-hint">El texto es una tabla Markdown: | a | b | y debajo | --- | --- |. Al partirse entre páginas, la cabecera se repite.</span>
+            </div>
           {/if}
 
           {#if insp_bType === 'CODE'}

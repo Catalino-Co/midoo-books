@@ -13,6 +13,8 @@ export const BOOK_STYLE_ROLE_VALUES = [
   'PARAGRAPH',
   'LIST',
   'CODE',
+  'CALLOUT',
+  'TABLE',
   'QUOTE',
   'CENTERED_PHRASE',
   'TOC_ENTRY',
@@ -117,6 +119,20 @@ export const BOOK_STYLE_ROLE_CATALOG: BookStyleRoleMeta[] = [
     description: 'Bloques de código y salidas. Tamaño máximo: en formatos estrechos baja para que quepan las columnas elegidas en Maqueta → Código. El color y el fondo los da el tema de código.',
     sampleText: 'SELECT orden_id FROM textil.ordenes;',
     blockTypeHint: 'Código',
+  },
+  {
+    role: 'CALLOUT',
+    label: 'Caja',
+    description: 'Texto dentro de las cajas (nota, cuidado, regla…). Fondo, filete y etiqueta de cada tipo se eligen en Maqueta → Cajas, tablas y figuras.',
+    sampleText: 'Mide antes de optimizar: el plan de ejecución manda.',
+    blockTypeHint: 'Caja',
+  },
+  {
+    role: 'TABLE',
+    label: 'Tabla',
+    description: 'Texto de las tablas. Con 4 columnas o más la letra baja un poco (tabla compacta).',
+    sampleText: 'RETURNS TABLE · contrato explícito columna por columna',
+    blockTypeHint: 'Tabla',
   },
   {
     role: 'QUOTE',
@@ -337,6 +353,32 @@ export function buildDefaultBookStyles(
       color: null,
       maxWidth: null,
     },
+    CALLOUT: {
+      fontSize: Math.round(bodySize * 0.93 * 10) / 10,
+      lineHeight: Math.max(1.3, bodyLineHeight - 0.05),
+      textAlign: 'left',
+      fontWeight: 400,
+      fontFamily: null,
+      letterSpacing: 0,
+      textTransform: 'none',
+      marginTop: Math.max(8, paragraphSpacing + 3),
+      marginBottom: Math.max(10, paragraphSpacing + 5),
+      color: null,
+      maxWidth: null,
+    },
+    TABLE: {
+      fontSize: Math.round(bodySize * 0.85 * 10) / 10,
+      lineHeight: 1.35,
+      textAlign: 'left',
+      fontWeight: 400,
+      fontFamily: null,
+      letterSpacing: 0,
+      textTransform: 'none',
+      marginTop: Math.max(6, paragraphSpacing + 2),
+      marginBottom: Math.max(9, paragraphSpacing + 4),
+      color: null,
+      maxWidth: null,
+    },
     QUOTE: {
       fontSize: Math.round(bodySize * 1.05 * 10) / 10,
       lineHeight: Math.min(2.2, bodyLineHeight + 0.03),
@@ -532,6 +574,8 @@ export function resolveBookStyleRoleForBlock(
     case 'PARAGRAPH': return 'PARAGRAPH';
     case 'LIST': return 'LIST';
     case 'CODE': return 'CODE';
+    case 'CALLOUT': return 'CALLOUT';
+    case 'TABLE': return 'TABLE';
     case 'QUOTE': return 'QUOTE';
     case 'CENTERED_PHRASE': return 'CENTERED_PHRASE';
     case 'BADGE': return 'BADGE';

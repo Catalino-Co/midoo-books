@@ -24,7 +24,8 @@ describe('parseMarkdownToBlockDrafts (marked)', () => {
   });
   it('código, cita, separador, salto y tabla', () => {
     const d = parseMarkdownToBlockDrafts('```sql\nSELECT 1;\n-- comentario\n```\n\n> cita\n\n---\n\n[[PAGE_BREAK]]\n\n| a | b |\n|---|---|\n| 1 | 2 |');
-    expect(d.map(x => x.blockType)).toEqual(['CODE', 'QUOTE', 'SEPARATOR', 'PAGE_BREAK', 'PARAGRAPH', 'PARAGRAPH']);
+    expect(d.map(x => x.blockType)).toEqual(['CODE', 'QUOTE', 'SEPARATOR', 'PAGE_BREAK', 'TABLE']);
+    expect(d[4]!.contentText).toBe('| a | b |\n| --- | --- |\n| 1 | 2 |');
     expect(d[0]!.contentText).toBe('SELECT 1;\n-- comentario');
     expect(JSON.parse(d[0]!.contentJson!)).toEqual({ language: 'sql', variant: 'code' });
   });
@@ -36,9 +37,10 @@ describe('parseMarkdownToBlockDrafts (marked)', () => {
   });
   it('cajas ::: y nivel', () => {
     const d = parseMarkdownToBlockDrafts('::: nivel\nNivel: Intermedio\n:::\n\n::: cuidado\n**Ojo**: esto\n\n- a\n:::\n\nDespués');
-    expect(d.map(x => [x.blockType, x.contentText.slice(0, 20)])).toEqual([
-      ['BADGE', 'Nivel: Intermedio'], ['HEADING_4', 'CUIDADO'], ['PARAGRAPH', '**Ojo**: esto'], ['LIST', '- a'], ['PARAGRAPH', 'Después'],
+    expect(d.map(x => [x.blockType, x.contentText])).toEqual([
+      ['BADGE', 'Nivel: Intermedio'], ['CALLOUT', '**Ojo**: esto\n\n- a'], ['PARAGRAPH', 'Después'],
     ]);
+    expect(JSON.parse(d[1]!.contentJson!)).toEqual({ kind: 'cuidado', label: '' });
     expect(JSON.parse(d[0]!.contentJson!)).toEqual({ shape: 'pill' });
   });
   it('::: dentro de un bloque de código no abre caja', () => {
@@ -61,12 +63,14 @@ describe('segmentMarkdownBookByH1', () => {
 //   MIDOO_SAMPLE_CHAPTER=/ruta/09-indices-con-criterio.md npm test
 const CAP = process.env.MIDOO_SAMPLE_CHAPTER ?? '';
 describe.runIf(!!CAP && existsSync(CAP))('capítulo real', () => {
-  it('importa el Capítulo 9 sin perder listas, código ni cajas', () => {
+  it('importa el Capítulo 9 sin perder listas, código, cajas ni tablas', () => {
     const d = parseMarkdownToBlockDrafts(readFileSync(CAP, 'utf8'));
     const count = (t: string) => d.filter(x => x.blockType === t).length;
     expect(count('LIST')).toBeGreaterThan(10);
     expect(count('CODE')).toBeGreaterThan(40);
     expect(count('BADGE')).toBe(1);
-    expect(d.some(x => x.contentText.includes('{.'))).toBe(false);
+    expect(d.filter(x => x.blockType.startsWith('HEADING')).some(x => x.contentText.includes('{.'))).toBe(false);
+    expect(count('CALLOUT')).toBeGreaterThan(5);
+    expect(count('TABLE')).toBeGreaterThan(0);
   });
 });

@@ -42,6 +42,13 @@
     type PageBackgroundKind,
   } from '$lib/core/editorial/page-decoration';
   import { DEFAULT_CODE_CONFIG, parseCodeConfig, serializeCodeConfig, type CodeTheme } from '$lib/core/editorial/code-content';
+  import {
+    CALLOUT_STYLES,
+    calloutStyleLabel,
+    parseComponentsConfig,
+    serializeComponentsConfig,
+    type ComponentsConfig,
+  } from '$lib/core/editorial/components-config';
   import { listAssets, assetDisplayUrl } from '$lib/services/assets.service';
   import { BOOK_TEMPLATES, type BookTemplateId } from '$lib/core/editorial/book-templates';
   import { applyTemplateDesign } from '$lib/services/book-templates.service';
@@ -80,6 +87,9 @@
   let codeMinFontPt = $state(DEFAULT_CODE_CONFIG.minFontPt);
   let codeKeepLines = $state(DEFAULT_CODE_CONFIG.keepTogetherLines);
   let codeHighlight = $state(DEFAULT_CODE_CONFIG.highlight);
+  // Cajas, tablas y figuras (components-config.ts)
+  let components = $state<ComponentsConfig>(parseComponentsConfig(null));
+  let tableStriped = $state(true);
   let imageAssets = $state<Asset[]>([]);
   let designTemplate = $state<BookTemplateId>('illustrated-novel');
   let confirmDesign = $state(false);
@@ -148,6 +158,8 @@
       codeMinFontPt = cc.minFontPt;
       codeKeepLines = cc.keepTogetherLines;
       codeHighlight = cc.highlight;
+      components = parseComponentsConfig(layout.componentsConfigJson);
+      tableStriped = components.table.stripe !== null;
       sections = [...bookSections].sort((a, b) => a.orderIndex - b.orderIndex);
       showPageNumbers = layout.showPageNumbers;
       frontmatterStyle = layout.frontmatterNumberingStyle;
@@ -248,6 +260,10 @@
           skipFullPage: bgSkipFullPage,
         }),
         headerConfigJson: serializeHeaderConfig({ content: headerContent, position: headerPosition, uppercase: headerUppercase }),
+        componentsConfigJson: serializeComponentsConfig(parseComponentsConfig(JSON.stringify({
+          ...$state.snapshot(components),
+          table: { ...$state.snapshot(components.table), stripe: tableStriped ? (components.table.stripe ?? '#F6F8FA') : null },
+        }))),
         codeConfigJson: serializeCodeConfig(parseCodeConfig(JSON.stringify({
           theme: codeTheme,
           accent: codeAccent,
@@ -631,6 +647,67 @@
         </label>
       </section>
 
+      <section class="panel panel--wide">
+        <h2 class="panel-title">Cajas, tablas y figuras</h2>
+        <p class="field-help">Aspecto de cada tipo de caja (bloque «Caja»). Los tipos que no están en la lista usan el aspecto de «nota» con su nombre.</p>
+        <div class="callout-grid">
+          {#each components.calloutOrder as k (k)}
+            {@const c = components.callouts[k]}
+            {#if c}
+              <div class="callout-row">
+                <span class="callout-swatch" style="background:{c.background};border-left:4px solid {c.border};color:{c.labelColor}">{c.label}</span>
+                <input class="input" type="text" aria-label="Etiqueta de {k}" bind:value={c.label} />
+                <input class="input input--color" type="color" title="Fondo" bind:value={c.background} />
+                <input class="input input--color" type="color" title="Filete" bind:value={c.border} />
+                <input class="input input--color" type="color" title="Etiqueta" bind:value={c.labelColor} />
+                <select class="input" aria-label="Forma de {k}" bind:value={c.style}>
+                  {#each CALLOUT_STYLES as st}<option value={st}>{calloutStyleLabel(st)}</option>{/each}
+                </select>
+                <code class="callout-key">::: {k}</code>
+              </div>
+            {/if}
+          {/each}
+        </div>
+        <div class="orn-row" style="gap:16px;flex-wrap:wrap;margin-top:12px">
+          <div class="field">
+            <label for="tbl-head">Cabecera de tablas</label>
+            <div class="orn-row">
+              <input id="tbl-head" class="input input--color" type="color" title="Fondo" bind:value={components.table.headerBackground} />
+              <input class="input input--color" type="color" title="Texto" bind:value={components.table.headerColor} />
+            </div>
+          </div>
+          <label class="toggle-row" style="min-width:220px">
+            <span><strong>Filas en bandas</strong><small>Fondo suave en las filas pares.</small></span>
+            <input type="checkbox" bind:checked={tableStriped} />
+          </label>
+          <div class="field">
+            <label for="fig-num">Numerar figuras</label>
+            <select id="fig-num" class="input" bind:value={components.figures.numbering}>
+              <option value="none">No</option>
+              <option value="book">En todo el libro (Figura 1, 2…)</option>
+              <option value="chapter">Por capítulo (Figura 9.1, 9.2…)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fig-label">Palabra</label>
+            <input id="fig-label" class="input" type="text" bind:value={components.figures.label} />
+          </div>
+          <div class="field">
+            <label for="fig-cap">Pie de imagen</label>
+            <select id="fig-cap" class="input" bind:value={components.figures.captionStyle}>
+              <option value="centered">Centrado, en cursiva</option>
+              <option value="bar">A la izquierda, con filete</option>
+            </select>
+          </div>
+          {#if components.figures.captionStyle === 'bar'}
+            <div class="field">
+              <label for="fig-acc">Filete del pie</label>
+              <input id="fig-acc" class="input input--color" type="color" bind:value={components.figures.accent} />
+            </div>
+          {/if}
+        </div>
+      </section>
+
       <section class="panel">
         <h2 class="panel-title">Tipografía</h2>
         <label class="toggle-row">
@@ -977,4 +1054,9 @@
   .orn-preview :global(svg) { height: 18px; width: auto; }
   .input--color { flex: 0 0 56px !important; padding: 2px; height: 32px; }
   .bg-thumb { display: block; margin-top: 8px; max-width: 100%; max-height: 90px; border-radius: 6px; border: 1px solid rgba(0,0,0,0.12); }
+  .callout-grid { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .callout-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 34px 34px 34px 190px 120px; gap: 6px; align-items: center; }
+  .callout-swatch { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; padding: 6px 8px; border-radius: 0 4px 4px 0;
+    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .callout-key { font-size: 11px; opacity: 0.6; }
 </style>

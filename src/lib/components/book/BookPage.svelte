@@ -63,6 +63,9 @@
   import { listHtml } from '$lib/core/editorial/list-html';
   import { parseCodeConfig, parseCodeContent } from '$lib/core/editorial/code-content';
   import { codeBlockHtml, codeLinesHtml } from '$lib/core/editorial/code-html';
+  import { parseComponentsConfig } from '$lib/core/editorial/components-config';
+  import { calloutHtml, parseCalloutBody, parseCalloutContent } from '$lib/core/editorial/callout-html';
+  import { parseTableContent, parseTableMarkdown, tableHtml } from '$lib/core/editorial/table-html';
   import {
     gridBackgroundSvg,
     parsePageBackground,
@@ -134,6 +137,48 @@
   }
 
   let codeConfig = $derived(parseCodeConfig(settings.codeConfigJson));
+
+  let componentsConfig = $derived(parseComponentsConfig(settings.componentsConfigJson));
+
+  function roleStyleFor(pl: PlacedBlock, fallback: BookStyleDefinition): BookStyleDefinition {
+    return (pl.block && resolveEffectiveBookStyleForBlock(
+      settings,
+      page.primarySectionType ? { sectionType: page.primarySectionType } : null,
+      pl.block,
+    )) || fallback;
+  }
+
+  /** Caja (o el trozo de sus partes que cae en esta página). */
+  function calloutBlockHtml(pl: PlacedBlock): string {
+    if (!pl.block) return '';
+    const parts = parseCalloutBody(pl.block.contentText);
+    const range = pl.calloutRange ?? { start: 0, end: parts.length };
+    return calloutHtml(parts, parseCalloutContent(pl.block.contentJson), {
+      config: componentsConfig,
+      style: roleStyleFor(pl, bookStyles.CALLOUT),
+      bookStyles,
+      codeConfig,
+      codeFontPt: pl.codeFontPt ?? bookStyles.CODE.fontSize,
+      labelFontFamily: settings.headingFontFamily ?? null,
+      start: range.start,
+      end: range.end,
+    });
+  }
+
+  /** Tabla (o el trozo de filas que cae en esta página, con la cabecera repetida). */
+  function tableBlockHtml(pl: PlacedBlock): string {
+    if (!pl.block) return '';
+    const t = parseTableMarkdown(pl.block.contentText);
+    const range = pl.tableRange ?? { start: 0, end: t.rows.length };
+    return tableHtml(t, {
+      config: componentsConfig,
+      style: roleStyleFor(pl, bookStyles.TABLE),
+      content: parseTableContent(pl.block.contentJson),
+      labelFontFamily: settings.headingFontFamily ?? null,
+      start: range.start,
+      end: range.end,
+    });
+  }
 
   /** Bloque Código (o el trozo [start, end) que cae en esta página). */
   function codeHtml(pl: PlacedBlock): string {
@@ -474,7 +519,7 @@
                   >{mode === 'preview' ? 'Sin imagen' : ''}</div>
                 {/if}
                 {#if im.caption.trim()}
-                  <figcaption style={imageCaptionCss()}>{im.caption}</figcaption>
+                  <figcaption style={imageCaptionCss(componentsConfig.figures.captionStyle, componentsConfig.figures.accent)}>{im.caption}</figcaption>
                 {/if}
               </figure>
             </div>
@@ -493,6 +538,14 @@
 
         {:else if pl.block && isCompositeBlockType(pl.block.blockType)}
           <div class="bp-block">{@html compositeHtml(pl)}</div>
+
+        {:else if pl.block?.blockType === 'CALLOUT'}
+          <!-- Mismo HTML que mide el motor (callout-html.ts); puede ser un trozo de la caja. -->
+          <div class="bp-block">{@html calloutBlockHtml(pl)}</div>
+
+        {:else if pl.block?.blockType === 'TABLE'}
+          <!-- Mismo HTML que mide el motor (table-html.ts); la cabecera se repite en cada trozo. -->
+          <div class="bp-block">{@html tableBlockHtml(pl)}</div>
 
         {:else if pl.block?.blockType === 'CODE'}
           <!-- Mismo HTML que mide el motor (code-html.ts); puede ser un trozo del bloque. -->

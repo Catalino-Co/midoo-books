@@ -79,6 +79,8 @@ export interface LayoutSettings {
   pageBackgroundJson:       string | null;
   /** Bloques de código del libro: tema, acento, columnas (code-config.ts). null = valores por defecto. */
   codeConfigJson:           string | null;
+  /** Cajas, tablas y figuras (components-config.ts). null = valores por defecto. */
+  componentsConfigJson:     string | null;
 
   createdAt:                string;
   updatedAt:                string;
@@ -136,4 +138,5 @@ export const DEFAULT_LAYOUT_SETTINGS: Omit<LayoutSettings, 'id' | 'bookId' | 'cr
   stylesJson:               null,
   pageBackgroundJson:       null,
   codeConfigJson:           null,
+  componentsConfigJson:     null,
 };

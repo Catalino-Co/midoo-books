@@ -31,6 +31,8 @@ export const BLOCK_TYPE_LABELS: Record<BlockType, string> = {
   PARAGRAPH:       'Párrafo',
   LIST:            'Lista',
   CODE:            'Código',
+  CALLOUT:         'Caja (nota, cuidado…)',
+  TABLE:           'Tabla',
   QUOTE:           'Cita',
   IMAGE:           'Imagen',
   SEPARATOR:       'Separador',
@@ -50,6 +52,8 @@ export const ALL_BLOCK_TYPES: BlockType[] = [
   'PARAGRAPH',
   'LIST',
   'CODE',
+  'CALLOUT',
+  'TABLE',
   'QUOTE',
   'CENTERED_PHRASE',
   'BADGE',
@@ -74,6 +78,8 @@ export function blockEditorSurface(type: BlockType): BlockEditorSurface {
     case 'PARAGRAPH':
     case 'LIST':
     case 'CODE':
+    case 'CALLOUT':
+    case 'TABLE':
     case 'QUOTE':
       return 'large';
     case 'CENTERED_PHRASE':
@@ -132,6 +138,8 @@ export function blockTypeIcon(type: BlockType): string {
     HEADING_3:       'M4 9h16M4 15h12',
     HEADING_4:       'M4 10h16M4 16h10',
     PARAGRAPH:       'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM9 13h6M9 17h6M9 9h1',
+    CALLOUT:         'M4 4h16v16H4zM4 4v16M8 9h8M8 13h6',
+    TABLE:           'M3 5h18v14H3zM3 10h18M3 15h18M9 5v14M15 5v14',
     CODE:            'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16',
     LIST:            'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
     QUOTE:           'M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V20c0 1 0 1 1 1zm12 0c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z',
@@ -175,6 +183,10 @@ export function blockEmptyPreviewHint(type: BlockType): string {
       return 'Lista vacía';
     case 'CODE':
       return 'Código vacío';
+    case 'CALLOUT':
+      return 'Caja vacía';
+    case 'TABLE':
+      return 'Tabla vacía';
     case 'BADGE':
       return 'Etiqueta vacía';
     case 'VERSE':
